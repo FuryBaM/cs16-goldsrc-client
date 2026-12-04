@@ -181,17 +181,39 @@ bool CHudScoreboard :: ShouldDrawScoreboard() const
 	return false;
 }
 
-// Follow the HUD font, so the rows stay as tight as the stock scoreboard.
-// Steam avatars need more room than a line of text, so the modern layout keeps
-// its own floor.
-inline int ScoreRowGap()
+static constexpr int ScoreboardEdgeMargin = 2;
+static constexpr int ScoreboardBottomPadding = 5;
+static constexpr int ScoreboardPlayerGap = 2;
+
+struct ScoreboardSpacing
 {
-	const int gap = max( 15, DrawUtils::HudTextTall() + 2 );
+	int rowHeight;
+	int headerHeight;
+	int teamHeadingHeight;
+	int sectionGap;
 
-	if( CS16_HudStyleModern( CS16_HUD_SCOREBOARD ) )
-		return max( gap, 22 );
+	int Height( int players, int teams, int sectionGaps ) const
+	{
+		return headerHeight + players * rowHeight + teams * teamHeadingHeight +
+			sectionGaps * sectionGap + ScoreboardBottomPadding;
+	}
+};
 
-	return gap;
+static ScoreboardSpacing FitScoreboard( int availableHeight, int textHeight,
+	int players, int teams, int sectionGaps, bool avatars )
+{
+	const int preferredRow = max( avatars ? 22 : 17, textHeight + ScoreboardPlayerGap + 2 );
+	const ScoreboardSpacing preferred = {
+		preferredRow, preferredRow * 14 / 5, preferredRow * 8 / 5, preferredRow * 2
+	};
+	if ( preferred.Height( players, teams, sectionGaps ) <= availableHeight )
+		return preferred;
+
+	const ScoreboardSpacing padding = { 0, 7, 2, 1 };
+	const int textRows = 1 + players + teams;
+	const int row = min( preferredRow, max( textHeight,
+		( availableHeight - padding.Height( players, teams, sectionGaps ) ) / textRows ) );
+	return { row, row + padding.headerHeight, row + padding.teamHeadingHeight, padding.sectionGap };
 }
 
 int CHudScoreboard :: Draw( float flTime )
@@ -203,8 +225,6 @@ int CHudScoreboard :: Draw( float flTime )
 	{
 		xstart     = 0.125f * ScreenWidth;
 		xend       = ScreenWidth - xstart;
-		ystart     = 90;
-		yend       = ScreenHeight - ystart;
 		m_colors.r = 0;
 		m_colors.g = 0;
 		m_colors.b = 0;
@@ -219,16 +239,38 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 {
 	GetAllPlayersInfo();
 	char ServerName[90];
+	int playerCount = 0;
+	for ( int i = 1; i < MAX_PLAYERS; ++i )
+		playerCount += g_PlayerInfoList[i].name && g_PlayerInfoList[i].name[0];
+
+	int teamCount = 0;
+	int teamPlayers = 0;
+	if ( gHUD.m_Teamplay )
+	{
+		teamPlayers = UpdateTeamScores();
+		for ( int i = 1; i <= m_iNumTeams; ++i )
+			teamCount += g_TeamInfo[i].players > 0;
+	}
+	const bool hasUnassigned = playerCount > teamPlayers;
+	const int sectionGaps = max( 0, teamCount + ( hasUnassigned ? 1 : 0 ) - 1 );
+	const int textHeight = max( 1, DrawUtils::HudTextTall() );
+	const int availableHeight = m_bForceDraw ? yend - ystart : ScreenHeight - 2 * ScoreboardEdgeMargin;
+	const ScoreboardSpacing spacing = FitScoreboard( availableHeight, textHeight,
+		playerCount, teamCount, sectionGaps, CS16_HudStyleModern( CS16_HUD_SCOREBOARD ) );
+	if ( !m_bForceDraw )
+	{
+		const int height = spacing.Height( playerCount, teamCount, sectionGaps );
+		ystart = min( 90, max( ScoreboardEdgeMargin, ( ScreenHeight - height ) / 2 ) );
+		yend = ScreenHeight - ystart;
+	}
+	if ( yend - ystart < textHeight + 7 || xend <= xstart )
+		return 1;
 
 //	Packetloss removed on Kelly 'shipping nazi' Bailey's orders
 //	if ( cl_showpacketloss && cl_showpacketloss->value && ( ScreenWidth >= 400 ) )
 //	{
 //		can_show_packetloss = 1;
 //	}
-
-	// just sort the list on the fly
-	// list is sorted first by frags, then by deaths
-	float list_slot = 0;
 
 	ComputeScoreColumns();
 
@@ -237,7 +279,9 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 	DrawUtils::DrawRectangle(xstart, ystart, xend - xstart, yend - ystart,
 		m_colors.r, m_colors.g, m_colors.b, m_colors.a, m_bDrawStroke);
 
-	int ypos = ystart + (list_slot * ScoreRowGap()) + 5;
+	const int separatorOffset = max( textHeight + 5,
+		min( 2 * spacing.rowHeight, spacing.headerHeight - 2 ) );
+	const int ypos = ystart + max( 5, ( separatorOffset - textHeight ) / 2 );
 
 	if( gHUD.m_szServerName[0] )
 		snprintf( ServerName, 80, "%s SERVER: %s", (char*)(gHUD.m_Teamplay ? "TEAMS" : "PLAYERS"), gHUD.m_szServerName );
@@ -251,29 +295,22 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 	DrawUtils::DrawHudStringReverse( DEATHS_POS_END(), ypos, DEATHS_POS_START(), "DEATHS", 255, 140, 0 );
 	DrawUtils::DrawHudStringReverse( PING_POS_END(), ypos, PING_POS_START(), "PING", 255, 140, 0 );
 
-	list_slot += 2;
-	ypos = ystart + (list_slot * ScoreRowGap());
-	FillRGBA( xstart, ypos, xend - xstart, 1, 255, 140, 0, 255);  // draw the separator line
-	
-	list_slot += 0.8;
+	const int separatorY = ystart + separatorOffset;
+	FillRGBA( xstart, separatorY, xend - xstart, 1, 255, 140, 0, 255 );
 
-	if ( gHUD.m_Teamplay )
+	int nextRowY = ystart + spacing.headerHeight;
+	if ( teamCount > 0 )
 	{
-		DrawTeams( list_slot );
+		nextRowY = DrawTeams( nextRowY, spacing.rowHeight, textHeight, spacing.teamHeadingHeight, spacing.sectionGap );
+		nextRowY += spacing.sectionGap;
 	}
-	else
-	{
-		// it's not teamplay,  so just draw a simple player list
-		DrawPlayers( list_slot );
-	}
+	if ( hasUnassigned )
+		DrawPlayers( nextRowY, spacing.rowHeight, textHeight );
 	return 1;
 }
 
-int CHudScoreboard :: DrawTeams( float list_slot )
+int CHudScoreboard :: UpdateTeamScores()
 {
-	int j;
-	int ypos = ystart + (list_slot * ScoreRowGap()) + 5;
-
 	// clear out team scores
 	for ( int i = 1; i <= m_iNumTeams; i++ )
 	{
@@ -284,7 +321,8 @@ int CHudScoreboard :: DrawTeams( float list_slot )
 		g_TeamInfo[i].already_drawn = FALSE;
 	}
 
-	// recalc the team scores, then draw them
+	int teamPlayers = 0;
+	// Recalculate team totals before measuring the table.
 	for ( int i = 1; i < MAX_PLAYERS; i++ )
 	{
 		if ( !g_PlayerInfoList[i].name || !g_PlayerInfoList[i].name[0] )
@@ -294,6 +332,7 @@ int CHudScoreboard :: DrawTeams( float list_slot )
 			continue; // skip over players who are not in a team
 
 		// find what team this player is in
+		int j;
 		for ( j = 1; j <= m_iNumTeams; j++ )
 		{
 			if ( !stricmp( g_PlayerExtraInfo[i].teamname, g_TeamInfo[j].name ) )
@@ -317,9 +356,14 @@ int CHudScoreboard :: DrawTeams( float list_slot )
 			g_TeamInfo[j].ownteam = FALSE;
 
 		g_TeamInfo[j].players++;
+		++teamPlayers;
 	}
+	return teamPlayers;
+}
 
-	// Draw the teams
+int CHudScoreboard :: DrawTeams( int ypos, int rowHeight, int textHeight, int headingHeight, int sectionGap )
+{
+	bool firstTeam = true;
 	int iSpectatorPos = -1;
 
 	while( true )
@@ -365,25 +409,26 @@ int CHudScoreboard :: DrawTeams( float list_slot )
 		if ( team_info->players <= 0 )
 			continue;
 
-		ypos = ystart + (list_slot * ScoreRowGap());
-
-		// check we haven't drawn too far down
-		if ( ypos > yend )  // don't draw to close to the lower border
-			break;
+		if ( !firstTeam )
+			ypos += sectionGap;
+		firstTeam = false;
+		if ( ypos + headingHeight + rowHeight > yend - ScoreboardBottomPadding )
+			return yend;
 
 		int r, g, b;
 		char teamName[64];
+		const int textY = ypos + ( headingHeight - 2 - textHeight ) / 2;
 
 		GetTeamColor( r, g, b, team_info->teamnumber );
 		switch( team_info->teamnumber )
 		{
 		case TEAM_TERRORIST:
 			snprintf(teamName, sizeof(teamName), "Terrorists   -   %i players", team_info->players);
-			DrawUtils::DrawHudNumberString( KILLS_POS_END(),  ypos, KILLS_POS_START(),  team_info->frags,  r, g, b );
+			DrawUtils::DrawHudNumberString( KILLS_POS_END(), textY, KILLS_POS_START(), team_info->frags, r, g, b );
 			break;
 		case TEAM_CT:
 			snprintf(teamName, sizeof(teamName), "Counter-Terrorists   -   %i players", team_info->players);
-			DrawUtils::DrawHudNumberString( KILLS_POS_END(),  ypos, KILLS_POS_START(),  team_info->frags,  r, g, b );
+			DrawUtils::DrawHudNumberString( KILLS_POS_END(), textY, KILLS_POS_START(), team_info->frags, r, g, b );
 			break;
 		case TEAM_SPECTATOR:
 		case TEAM_UNASSIGNED:
@@ -391,32 +436,25 @@ int CHudScoreboard :: DrawTeams( float list_slot )
 			break;
 		}
 
-		DrawUtils::DrawHudString( NAME_POS_START(),		 ypos, NAME_POS_END(),   teamName,   r, g, b );
-		DrawUtils::DrawHudNumberString( PING_POS_END(),  ypos, PING_POS_START(),  team_info->sumping / team_info->players,  r, g, b );
+		DrawUtils::DrawHudString( NAME_POS_START(), textY, NAME_POS_END(), teamName, r, g, b );
+		DrawUtils::DrawHudNumberString( PING_POS_END(), textY, PING_POS_START(), team_info->sumping / team_info->players, r, g, b );
 
 		team_info->already_drawn = TRUE;  // set the already_drawn to be TRUE, so this team won't get drawn again
 
-		// draw underline
-		list_slot += 1.2f;
-		FillRGBA( xstart, ystart + (list_slot * ScoreRowGap()), xend - xstart, 1, r, g, b, 255);
-
-		list_slot += 0.4f;
-		// draw all the players that belong to this team, indented slightly
-		list_slot = DrawPlayers( list_slot, 10, team_info->name );
+		ypos += headingHeight;
+		FillRGBA( xstart, ypos - 2, xend - xstart, 1, r, g, b, 255 );
+		ypos = DrawPlayers( ypos, rowHeight, textHeight, 10, team_info->name );
 	}
 
-	// draw all the players who are not in a team
-	list_slot += 4.0f;
-	DrawPlayers( list_slot, 0, "" );
-
-	return 1;
+	return ypos;
 }
 
-// returns the ypos where it finishes drawing
-int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *team )
+int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int nameoffset, const char *team )
 {
+	const int rowGap = min( ScoreboardPlayerGap, max( 0, rowHeight - textHeight - 2 ) );
+	const int contentHeight = rowHeight - rowGap;
 	// draw the players, in order,  and restricted to team if set
-	while ( 1 )
+	while ( ypos + rowHeight <= yend - ScoreboardBottomPadding )
 	{
 		// Find the top ranking player
 		int highest_frags = -99999;	int lowest_deaths = 99999;
@@ -424,7 +462,8 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
 
 		for ( int i = 1; i < MAX_PLAYERS; i++ )
 		{
-			if ( g_PlayerInfoList[i].name && g_PlayerExtraInfo[i].frags >= highest_frags )
+			if ( g_PlayerInfoList[i].name && g_PlayerInfoList[i].name[0] &&
+				g_PlayerExtraInfo[i].frags >= highest_frags )
 			{
 				if ( !(team && stricmp(g_PlayerExtraInfo[i].teamname, team)) )  // make sure it is the specified team
 				{
@@ -444,12 +483,8 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
 
 		// draw out the best player
 		hud_player_info_t *pl_info = &g_PlayerInfoList[best_player];
-
-		int ypos = ystart + (list_slot * ScoreRowGap());
-
-		// check we haven't drawn too far down
-		if ( ypos > yend )  // don't draw to close to the lower border
-			break;
+		const int contentY = ypos + rowGap / 2;
+		const int textY = contentY + ( contentHeight - textHeight ) / 2;
 
 		int r = 255, g = 255, b = 255;
 		float *colors = GetClientColor( best_player );
@@ -466,7 +501,7 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
 
 		if(pl_info->thisplayer) // hey, it's me!
 		{
-			FillRGBABlend( xstart, ypos, xend - xstart, ScoreRowGap(),
+			FillRGBABlend( xstart, contentY, xend - xstart, contentHeight,
 				255, 255, 255, isDead ? 7 : 15 );
 		}
 
@@ -474,9 +509,9 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
 
 		if( CS16_HudStyleModern( CS16_HUD_SCOREBOARD ) )
 		{
-			const int avatarSize = min(20, ScoreRowGap() - 2);
+			const int avatarSize = min( 20, contentHeight );
 			const int avatarX = nameX;
-			const int avatarY = ypos + (ScoreRowGap() - avatarSize) / 2;
+			const int avatarY = contentY + ( contentHeight - avatarSize ) / 2;
 			const int avatarR = g_PlayerExtraInfo[best_player].talking ? 80 : r;
 			const int avatarG = g_PlayerExtraInfo[best_player].talking ? 220 : g;
 			const int avatarB = g_PlayerExtraInfo[best_player].talking ? 90 : b;
@@ -487,7 +522,7 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
 			nameX = avatarX + avatarSize + 5;
 		}
 
-		DrawUtils::DrawHudString( nameX, ypos,
+		DrawUtils::DrawHudString( nameX, textY,
 			NAME_POS_END(), pl_info->name, r, g, b );
 
 		if( cl_showplayerversion->value == 0.0f )
@@ -496,16 +531,16 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
 			{
 				// draw bomb( if player have the bomb )
 				if( g_PlayerExtraInfo[best_player].dead )
-					DrawUtils::DrawHudString( ATTRIB_POS_START(), ypos, ATTRIB_POS_END(), "Dead", r, g, b );
+					DrawUtils::DrawHudString( ATTRIB_POS_START(), textY, ATTRIB_POS_END(), "Dead", r, g, b );
 				else if( g_PlayerExtraInfo[best_player].has_c4 )
-					DrawUtils::DrawHudString( ATTRIB_POS_START(), ypos, ATTRIB_POS_END(), "Bomb", r, g, b );
+					DrawUtils::DrawHudString( ATTRIB_POS_START(), textY, ATTRIB_POS_END(), "Bomb", r, g, b );
 				else if( g_PlayerExtraInfo[best_player].vip )
-					DrawUtils::DrawHudString( ATTRIB_POS_START(), ypos, ATTRIB_POS_END(), "VIP",  r, g, b );
+					DrawUtils::DrawHudString( ATTRIB_POS_START(), textY, ATTRIB_POS_END(), "VIP",  r, g, b );
 			}
 		}
 		else
 		{
-			DrawUtils::DrawHudString( ATTRIB_POS_START(), ypos, ATTRIB_POS_END(), gEngfuncs.PlayerInfo_ValueForKey( best_player, "cscl_ver" ),  r, g, b );
+			DrawUtils::DrawHudString( ATTRIB_POS_START(), textY, ATTRIB_POS_END(), gEngfuncs.PlayerInfo_ValueForKey( best_player, "cscl_ver" ),  r, g, b );
 		}
 
 		if ( g_PlayerExtraInfo[best_player].sb_health >= 0 && !g_PlayerExtraInfo[best_player].dead )
@@ -514,7 +549,7 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
 			{
 				static char buf[64];
 				sprintf( buf, "%d", g_PlayerExtraInfo[best_player].sb_health );
-				DrawUtils::DrawHudStringReverse( HP_POS_END(), ypos, HP_POS_START(), buf, r, g, b );
+				DrawUtils::DrawHudStringReverse( HP_POS_END(), textY, HP_POS_START(), buf, r, g, b );
 			}
 		}
 
@@ -524,17 +559,17 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
 			{
 				static char buf[64];
 				sprintf( buf, "$%d", g_PlayerExtraInfo[best_player].sb_account );
-				DrawUtils::DrawHudString( MONEY_POS_START(), ypos, MONEY_POS_END(), buf, r, g, b );
+				DrawUtils::DrawHudString( MONEY_POS_START(), textY, MONEY_POS_END(), buf, r, g, b );
 			}
 		}
 
 		// draw kills (right to left)
 		if( team && stricmp( team, "SPECTATOR" ) )
 		{
-			DrawUtils::DrawHudNumberString( KILLS_POS_END(), ypos, KILLS_POS_START(), g_PlayerExtraInfo[best_player].frags, r, g, b );
+			DrawUtils::DrawHudNumberString( KILLS_POS_END(), textY, KILLS_POS_START(), g_PlayerExtraInfo[best_player].frags, r, g, b );
 
 			// draw deaths
-			DrawUtils::DrawHudNumberString( DEATHS_POS_END(), ypos, DEATHS_POS_START(), g_PlayerExtraInfo[best_player].deaths, r, g, b );
+			DrawUtils::DrawHudNumberString( DEATHS_POS_END(), textY, DEATHS_POS_START(), g_PlayerExtraInfo[best_player].deaths, r, g, b );
 		}
 
 		// draw ping & packetloss
@@ -543,22 +578,20 @@ int CHudScoreboard :: DrawPlayers( float list_slot, int nameoffset, const char *
 			&& ( value = gEngfuncs.PlayerInfo_ValueForKey( best_player, "*bot" ) )
 			&& atoi( value ) > 0 )
 		{
-			DrawUtils::DrawHudStringReverse( PING_POS_END(), ypos, PING_POS_START(), "BOT", r, g, b );
+			DrawUtils::DrawHudStringReverse( PING_POS_END(), textY, PING_POS_START(), "BOT", r, g, b );
 		}
 		else
 		{
 			static char buf[64];
 			sprintf( buf, "%d", pl_info->ping );
-			DrawUtils::DrawHudStringReverse( PING_POS_END(), ypos, PING_POS_START(), buf, r, g, b );
+			DrawUtils::DrawHudStringReverse( PING_POS_END(), textY, PING_POS_START(), buf, r, g, b );
 		}
 	
 		pl_info->name = NULL;  // set the name to be NULL, so this client won't get drawn again
-		list_slot++;
+		ypos += rowHeight;
 	}
 
-	list_slot += 2.0f;
-
-	return list_slot;
+	return ypos;
 }
 
 

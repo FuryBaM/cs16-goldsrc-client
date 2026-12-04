@@ -11,7 +11,7 @@
 namespace
 {
 typedef void* (__cdecl* SteamInterfaceFn)();
-typedef int (__cdecl* GetSmallFriendAvatarFn)(void*, unsigned long long);
+typedef int (__cdecl* GetFriendAvatarFn)(void*, unsigned long long);
 typedef bool (__cdecl* RequestUserInformationFn)(void*, unsigned long long, bool);
 typedef bool (__cdecl* GetImageSizeFn)(void*, int, unsigned int*, unsigned int*);
 typedef bool (__cdecl* GetImageRGBAFn)(void*, int, unsigned char*, int);
@@ -23,7 +23,7 @@ struct SteamApi
     HMODULE module;
     void* friends;
     void* utils;
-    GetSmallFriendAvatarFn getSmallFriendAvatar;
+    GetFriendAvatarFn getFriendAvatar;
     RequestUserInformationFn requestUserInformation;
     GetImageSizeFn getImageSize;
     GetImageRGBAFn getImageRGBA;
@@ -37,6 +37,7 @@ struct AvatarCache
     unsigned long long steamId;
     float nextRetry;
     int wide, tall;
+    bool userInformationRequested;
     bool valid;
     unsigned char rgba[64 * 64 * 4];
 };
@@ -64,8 +65,11 @@ bool ResolveSteamApi()
 
     SteamInterfaceFn getFriends = SteamProc<SteamInterfaceFn>("SteamAPI_SteamFriends_v017");
     SteamInterfaceFn getUtils = SteamProc<SteamInterfaceFn>("SteamAPI_SteamUtils_v010");
-    g_steam.getSmallFriendAvatar = SteamProc<GetSmallFriendAvatarFn>(
-        "SteamAPI_ISteamFriends_GetSmallFriendAvatar");
+    g_steam.getFriendAvatar = SteamProc<GetFriendAvatarFn>(
+        "SteamAPI_ISteamFriends_GetMediumFriendAvatar");
+    if (!g_steam.getFriendAvatar)
+        g_steam.getFriendAvatar = SteamProc<GetFriendAvatarFn>(
+            "SteamAPI_ISteamFriends_GetSmallFriendAvatar");
     g_steam.requestUserInformation = SteamProc<RequestUserInformationFn>(
         "SteamAPI_ISteamFriends_RequestUserInformation");
     g_steam.getImageSize = SteamProc<GetImageSizeFn>("SteamAPI_ISteamUtils_GetImageSize");
@@ -75,7 +79,7 @@ bool ResolveSteamApi()
     g_steam.clearRichPresence = SteamProc<ClearRichPresenceFn>(
         "SteamAPI_ISteamFriends_ClearRichPresence");
 
-    if (!getFriends || !getUtils || !g_steam.getSmallFriendAvatar ||
+    if (!getFriends || !getUtils || !g_steam.getFriendAvatar ||
         !g_steam.getImageSize || !g_steam.getImageRGBA)
         return false;
 
@@ -122,11 +126,16 @@ void CS16Steam_QueueAvatar(int playerIndex, unsigned long long steamId,
 
     if (!avatar.valid && time >= avatar.nextRetry && ResolveSteamApi())
     {
-        const int image = g_steam.getSmallFriendAvatar(g_steam.friends, steamId);
+        // Steam may not have persona data for players outside the friends list.
+        if (!avatar.userInformationRequested && g_steam.requestUserInformation)
+        {
+            g_steam.requestUserInformation(g_steam.friends, steamId, false);
+            avatar.userInformationRequested = true;
+        }
+
+        const int image = g_steam.getFriendAvatar(g_steam.friends, steamId);
         if (image <= 0)
         {
-            if (g_steam.requestUserInformation)
-                g_steam.requestUserInformation(g_steam.friends, steamId, false);
             avatar.nextRetry = time + 1.0f;
         }
         else

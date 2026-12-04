@@ -357,8 +357,6 @@ public:
 	int Draw( float flTime );
 
 	int DrawScoreboard( float flTime );
-	int DrawTeams( float listslot );
-	int DrawPlayers( float listslot, int nameoffset = 0, const char *team = NULL ); // returns the ypos where it finishes drawing
 
 	void DeathMsg( int killer, int victim );
 	void SetScoreboardDefaults( void );
@@ -383,6 +381,9 @@ public:
 	bool m_bShowscoresHeld;
 
 private:
+	int UpdateTeamScores();
+	int DrawTeams( int y, int rowHeight, int textHeight, int headingHeight, int sectionGap );
+	int DrawPlayers( int y, int rowHeight, int textHeight, int nameOffset = 0, const char *team = NULL );
 	int m_iLastKilledBy;
 	int m_fLastKillTime;
 	RGBA m_colors;
