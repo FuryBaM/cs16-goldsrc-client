@@ -57,13 +57,13 @@ void EV_FireM4A1( event_args_t *args )
 	if ( EV_IsLocal( idx ) )
 	{
 		++g_iShotsFired;
-		EV_MuzzleFlash();
 		if( args->bparam1 )
 		{
 			sequence = Com_RandomLong( M4A1_SHOOT1, M4A1_SHOOT3 );
 		}
 		else
 		{
+			EV_MuzzleFlash();
 			sequence = Com_RandomLong( M4A1_UNSIL_SHOOT1, M4A1_UNSIL_SHOOT3 );
 		}
 		gEngfuncs.pEventAPI->EV_WeaponAnimation(sequence, 2);

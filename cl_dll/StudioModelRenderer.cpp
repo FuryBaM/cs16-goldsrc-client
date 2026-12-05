@@ -938,7 +938,8 @@ int CStudioModelRenderer::StudioDrawModel(int flags)
 	if (!m_pCurrentEntity)
 		return 0;
 
-	cvar_t *const rightHand = (flags & STUDIO_RENDER) && IEngineStudio.IsHardware() &&
+	// GoldSrc can calculate viewmodel attachments in a separate event pass.
+	cvar_t *const rightHand = (flags & (STUDIO_RENDER | STUDIO_EVENTS)) && IEngineStudio.IsHardware() &&
 		m_pCurrentEntity == gEngfuncs.GetViewModel() ? gHUD.cl_righthand : nullptr;
 	const bool rightHanded = rightHand && rightHand->value > 0.0f;
 	const bool mirrorViewModel = StudioViewModelMirrored(g_bHoldingKnife != rightHanded);
