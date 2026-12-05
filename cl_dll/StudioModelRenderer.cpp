@@ -41,10 +41,110 @@
 #include "pm_defs.h"
 
 #include "com_weapons.h"
+#include <SDL2/SDL_opengl.h>
+#include <SDL2/SDL_video.h>
 
 extern CGameStudioModelRenderer g_StudioRenderer;
 extern engine_studio_api_t IEngineStudio;
 typedef struct pmtrace_s pmtrace_t;
+
+namespace
+{
+bool StudioViewModelMirrored(bool rightHanded)
+{
+	return g_bHoldingShield ? gHUD.GetGameType() == GAME_CZERO : rightHanded;
+}
+
+// GoldSrc reads cl_righthand inside StudioDrawPoints to select viewmodel
+// culling. It must see the same handedness as the bone transforms.
+class ScopedViewModelHandedness
+{
+public:
+	ScopedViewModelHandedness(cvar_t *rightHand, bool mirrored)
+		: m_rightHand(rightHand), m_previous(rightHand ? rightHand->value : 0.0f)
+	{
+		if (m_rightHand)
+			m_rightHand->value = mirrored ? 1.0f : 0.0f;
+	}
+
+	~ScopedViewModelHandedness()
+	{
+		if (m_rightHand)
+			m_rightHand->value = m_previous;
+	}
+
+private:
+	cvar_t *m_rightHand;
+	float m_previous;
+};
+
+class ScopedStudioGlState
+{
+public:
+	explicit ScopedStudioGlState(bool hardware = true)
+		: m_pop(nullptr), m_disable(nullptr), m_depthMask(nullptr)
+	{
+		if (!hardware)
+			return;
+
+		const SDL_GLContext context = SDL_GL_GetCurrentContext();
+		if (!context)
+			return;
+
+		static SDL_GLContext resolvedContext = nullptr;
+		static PushAttrib push = nullptr;
+		static PopAttrib pop = nullptr;
+		static Disable disable = nullptr;
+		static DepthMask depthMask = nullptr;
+		if (resolvedContext != context)
+		{
+			push = reinterpret_cast<PushAttrib>(SDL_GL_GetProcAddress("glPushAttrib"));
+			pop = reinterpret_cast<PopAttrib>(SDL_GL_GetProcAddress("glPopAttrib"));
+			disable = reinterpret_cast<Disable>(SDL_GL_GetProcAddress("glDisable"));
+			depthMask = reinterpret_cast<DepthMask>(SDL_GL_GetProcAddress("glDepthMask"));
+			resolvedContext = context;
+		}
+
+		if (push && pop)
+		{
+			// Keep texture bindings under engine control so its cache stays valid.
+			push(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_POLYGON_BIT |
+				GL_CURRENT_BIT | GL_LIGHTING_BIT);
+			m_pop = pop;
+			m_disable = disable;
+			m_depthMask = depthMask;
+		}
+	}
+
+	~ScopedStudioGlState()
+	{
+		if (m_pop)
+			m_pop();
+	}
+
+	void PrepareOpaquePass() const
+	{
+		// The engine's GL_SetRenderMode(kRenderNormal) leaves these as-is.
+		// StudioDrawPoints still selects alpha testing/blending for each mesh.
+		if (m_disable)
+		{
+			m_disable(GL_BLEND);
+			m_disable(GL_ALPHA_TEST);
+		}
+		if (m_depthMask)
+			m_depthMask(GL_TRUE);
+	}
+
+private:
+	using PushAttrib = void (APIENTRY *)(GLbitfield);
+	using PopAttrib = void (APIENTRY *)();
+	using Disable = void (APIENTRY *)(GLenum);
+	using DepthMask = void (APIENTRY *)(GLboolean);
+	PopAttrib m_pop;
+	Disable m_disable;
+	DepthMask m_depthMask;
+};
+}
 
 void CStudioModelRenderer::Init(void)
 {
@@ -695,7 +795,9 @@ void CStudioModelRenderer::StudioSetupBones(void)
 		}
 	}
 
-	bool bIsViewModel = gEngfuncs.GetViewModel() == m_pCurrentEntity;
+	const bool hardware = IEngineStudio.IsHardware() != 0;
+	const bool mirrorViewModel = hardware && m_pCurrentEntity == gEngfuncs.GetViewModel() &&
+		StudioViewModelMirrored(gHUD.cl_righthand && gHUD.cl_righthand->value > 0.0f);
 
 	for (i = 0; i < m_pStudioHeader->numbones; i++)
 	{
@@ -707,10 +809,9 @@ void CStudioModelRenderer::StudioSetupBones(void)
 
 		if (pbones[i].parent == -1)
 		{
-			if (IEngineStudio.IsHardware())
+			if (hardware)
 			{
-				// i know this looks HORRIBLE but I'm too lazy to simplify this right now
-				if( gHUD.cl_righthand && gHUD.cl_righthand->value > 0.0f && bIsViewModel && !g_bHoldingShield || gHUD.GetGameType() == GAME_CZERO && bIsViewModel && g_bHoldingShield )
+				if (mirrorViewModel)
 				{
 					bonematrix[1][0] = -bonematrix[1][0];
 					bonematrix[1][1] = -bonematrix[1][1];
@@ -833,19 +934,15 @@ void CStudioModelRenderer::StudioMergeBones(model_t *pSubModel)
 
 int CStudioModelRenderer::StudioDrawModel(int flags)
 {
-	bool bChangedRightHand = false;
-	int iRightHandValue;
-
 	m_pCurrentEntity = IEngineStudio.GetCurrentEntity();
+	if (!m_pCurrentEntity)
+		return 0;
 
-	if( g_bHoldingKnife && m_pCurrentEntity == gEngfuncs.GetViewModel() && (flags & STUDIO_RENDER) )
-	{
-		bChangedRightHand = true;
-
-		iRightHandValue = gHUD.cl_righthand->value;
-
-		gHUD.cl_righthand->value = !gHUD.cl_righthand->value;
-	}
+	cvar_t *const rightHand = (flags & STUDIO_RENDER) && IEngineStudio.IsHardware() &&
+		m_pCurrentEntity == gEngfuncs.GetViewModel() ? gHUD.cl_righthand : nullptr;
+	const bool rightHanded = rightHand && rightHand->value > 0.0f;
+	const bool mirrorViewModel = StudioViewModelMirrored(g_bHoldingKnife != rightHanded);
+	const ScopedViewModelHandedness handedness(rightHand, mirrorViewModel);
 
 	IEngineStudio.GetTimes(&m_nFrameCount, &m_clTime, &m_clOldTime);
 	IEngineStudio.GetViewInfo(m_vRenderOrigin, m_vUp, m_vRight, m_vNormal);
@@ -861,7 +958,10 @@ int CStudioModelRenderer::StudioDrawModel(int flags)
 		if (m_pCurrentEntity->curstate.renderamt <= 0 || m_pCurrentEntity->curstate.renderamt > gEngfuncs.GetMaxClients())
 			return 0;
 
-		deadplayer = *(IEngineStudio.GetPlayerState(m_pCurrentEntity->curstate.renderamt - 1));
+		const entity_state_t *player = IEngineStudio.GetPlayerState(m_pCurrentEntity->curstate.renderamt - 1);
+		if (!player)
+			return 0;
+		deadplayer = *player;
 
 		deadplayer.number = m_pCurrentEntity->curstate.renderamt;
 		deadplayer.weaponmodel = 0;
@@ -881,7 +981,12 @@ int CStudioModelRenderer::StudioDrawModel(int flags)
 	}
 
 	m_pRenderModel = m_pCurrentEntity->model;
+	if (!m_pRenderModel)
+		return 0;
+
 	m_pStudioHeader = (studiohdr_t *)IEngineStudio.Mod_Extradata(m_pRenderModel);
+	if (!m_pStudioHeader || m_pStudioHeader->numseq <= 0)
+		return 0;
 
 	IEngineStudio.StudioSetHeader(m_pStudioHeader);
 	IEngineStudio.SetRenderModel(m_pRenderModel);
@@ -915,7 +1020,8 @@ int CStudioModelRenderer::StudioDrawModel(int flags)
 		if (m_pCurrentEntity->index > 0)
 		{
 			cl_entity_t *ent = gEngfuncs.GetEntityByIndex(m_pCurrentEntity->index);
-			memcpy(ent->attachment, m_pCurrentEntity->attachment, sizeof(vec3_t) * 4);
+			if (ent)
+				memcpy(ent->attachment, m_pCurrentEntity->attachment, sizeof(vec3_t) * 4);
 		}
 	}
 
@@ -936,11 +1042,6 @@ int CStudioModelRenderer::StudioDrawModel(int flags)
 		IEngineStudio.StudioSetRemapColors(m_nTopColor, m_nBottomColor);
 
 		StudioRenderModel(dir);
-	}
-
-	if( bChangedRightHand )
-	{
-		gHUD.cl_righthand->value = iRightHandValue;
 	}
 
 	return 1;
@@ -1280,30 +1381,38 @@ void CStudioModelRenderer::StudioCalcAttachments(void)
 
 void CStudioModelRenderer::StudioRenderModel(float *lightdir)
 {
+	const bool hardware = IEngineStudio.IsHardware() != 0;
 	IEngineStudio.SetChromeOrigin();
 
-	int iSaveRenderMode =  m_pCurrentEntity->curstate.rendermode;
-	int iSaveRenderFx = m_pCurrentEntity->curstate.renderfx;
-	int iSaveRenderAmt = m_pCurrentEntity->curstate.renderamt;
-
+	entity_state_t &state = m_pCurrentEntity->curstate;
+	const int renderMode = state.rendermode;
+	const int renderFx = state.renderfx;
+	const int renderAmount = state.renderamt;
+	const int faceFlags = IEngineStudio.GetForceFaceFlags();
+	const bool glowShell = renderFx == kRenderFxGlowShell;
 
 	IEngineStudio.SetForceFaceFlags(0);
+	if (glowShell)
+		state.renderfx = kRenderFxNone;
 	StudioRenderFinal();
 
-	if (iSaveRenderFx == kRenderFxGlowShell)
+	if (glowShell && m_pChromeSprite && gEngfuncs.pTriAPI->SpriteTexture(m_pChromeSprite, 0))
 	{
-		m_pCurrentEntity->curstate.renderfx = kRenderFxGlowShell;
-
-		gEngfuncs.pTriAPI->SpriteTexture(m_pChromeSprite, 0);
-
+		state.rendermode = renderMode;
+		state.renderfx = kRenderFxGlowShell;
+		state.renderamt = renderAmount;
+		if (!hardware)
+			gEngfuncs.pTriAPI->RenderMode(kRenderTransAdd);
 		IEngineStudio.SetForceFaceFlags(STUDIO_NF_CHROME);
 		StudioRenderFinal();
+		if (!hardware)
+			gEngfuncs.pTriAPI->RenderMode(kRenderNormal);
 	}
 
-
-	m_pCurrentEntity->curstate.rendermode = iSaveRenderMode;
-	m_pCurrentEntity->curstate.renderfx = iSaveRenderFx;
-	m_pCurrentEntity->curstate.renderamt = iSaveRenderAmt;
+	IEngineStudio.SetForceFaceFlags(faceFlags);
+	state.rendermode = renderMode;
+	state.renderfx = renderFx;
+	state.renderamt = renderAmount;
 }
 
 void CStudioModelRenderer::StudioRenderFinal_Software(void)
@@ -1342,49 +1451,28 @@ void CStudioModelRenderer::StudioRenderFinal_Software(void)
 	IEngineStudio.RestoreRenderer();
 }
 
-int twice;
-
 void CStudioModelRenderer::StudioRenderFinal_Hardware(void)
 {
-	int i;
-	int rendermode;
+	const ScopedStudioGlState glState;
+	const int renderMode = IEngineStudio.GetForceFaceFlags() ?
+		kRenderTransAdd : m_pCurrentEntity->curstate.rendermode;
+	IEngineStudio.SetupRenderer(renderMode);
+	if (renderMode == kRenderNormal)
+		glState.PrepareOpaquePass();
 
-	rendermode = IEngineStudio.GetForceFaceFlags() ? kRenderTransAdd : m_pCurrentEntity->curstate.rendermode;
-	IEngineStudio.SetupRenderer(rendermode);
-
-	/*if (m_pCvarDrawEntities->value == 2)
+	// GL_SetRenderMode reads the blend computed by StudioSetRenderamt.
+	// Compute it once so multiple body parts don't step animated fades.
+	IEngineStudio.StudioSetRenderamt(m_pCurrentEntity->curstate.renderamt);
+	for (int i = 0; i < m_pStudioHeader->numbodyparts; ++i)
 	{
-		IEngineStudio.StudioDrawBones();
+		IEngineStudio.StudioSetupModel(i, (void **)&m_pBodyPart, (void **)&m_pSubModel);
+
+		if (m_fDoInterp)
+			m_pCurrentEntity->trivial_accept = 0;
+
+		IEngineStudio.GL_SetRenderMode(renderMode);
+		IEngineStudio.StudioDrawPoints();
 	}
-	else if (m_pCvarDrawEntities->value == 3)
-	{
-		IEngineStudio.StudioDrawHulls();
-	}
-	else*/
-	{
-		for (i = 0; i < m_pStudioHeader->numbodyparts; i++)
-		{
-			IEngineStudio.StudioSetupModel(i, (void **)&m_pBodyPart, (void **)&m_pSubModel);
-
-			if (m_fDoInterp)
-				m_pCurrentEntity->trivial_accept = 0;
-
-			IEngineStudio.GL_SetRenderMode(rendermode);
-			IEngineStudio.StudioSetRenderamt(m_pCurrentEntity->curstate.renderamt);
-			IEngineStudio.StudioDrawPoints();
-		}
-	}
-
-	/*if (m_pCvarDrawEntities->value == 4)
-	{
-		gEngfuncs.pTriAPI->RenderMode(kRenderTransAdd);
-		IEngineStudio.StudioDrawHulls();
-		gEngfuncs.pTriAPI->RenderMode(kRenderNormal);
-	}*/
-
-	//if (m_pCvarDrawEntities->value == 5)
-	//	IEngineStudio.StudioDrawAbsBBox();
-
 	IEngineStudio.RestoreRenderer();
 }
 
@@ -1450,5 +1538,6 @@ void CStudioModelRenderer::StudioDrawShadow( Vector origin, float scale )
 	p4.y = pmtrace.endpos.y - pmtrace.plane.normal.z;
 	p4.z = pmtrace.endpos.z + 2.0f + pmtrace.plane.normal.x + pmtrace.plane.normal.y;
 
+	const ScopedStudioGlState glState(IEngineStudio.IsHardware() != 0);
 	IEngineStudio.StudioRenderShadow( m_iShadowSprite, p1, p2, p3, p4 );
 }
