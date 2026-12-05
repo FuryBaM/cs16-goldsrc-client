@@ -17,6 +17,7 @@ engine, renderer, or UI APIs.
 · [Browse the source](https://github.com/FuryBaM/cs16-goldsrc-client)
 · [View the roadmap](ROADMAP.md)
 · [Report an issue](https://github.com/FuryBaM/cs16-goldsrc-client/issues)
+· [Join the Discord community](https://discord.gg/MdNWANmans)
 
 ## Steam Guides
 
