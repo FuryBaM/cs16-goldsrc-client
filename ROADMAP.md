@@ -34,8 +34,8 @@ The following foundation is already in place:
 
 Goal: make the existing feature set dependable before expanding it.
 
-- [ ] Build a repeatable in-game smoke-test checklist covering startup, local
-  play, multiplayer connection, map changes, disconnects, and shutdown.
+- [x] Build a repeatable [Steam smoke test](docs/steam-smoke-test.md) covering
+  startup, local play, dedicated connection, map change, reconnect, and shutdown.
 - [ ] Test every stock weapon for firing, reload, recoil, animation, sound, and
   prediction reconciliation under latency and packet loss.
 - [ ] Fix or replace the broken `CL_MuzzleFlash` path.
