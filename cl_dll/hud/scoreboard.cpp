@@ -203,12 +203,6 @@ static ScoreboardSpacing FitScoreboard( int availableHeight, int textHeight,
 	int players, int teams, int sectionGaps, bool avatars )
 {
 	const int preferredRow = max( avatars ? 22 : 17, textHeight + ScoreboardPlayerGap + 2 );
-	const ScoreboardSpacing preferred = {
-		preferredRow, preferredRow * 14 / 5, preferredRow * 8 / 5, preferredRow * 2
-	};
-	if ( preferred.Height( players, teams, sectionGaps ) <= availableHeight )
-		return preferred;
-
 	const ScoreboardSpacing padding = { 0, 7, 2, 1 };
 	const int textRows = 1 + players + teams;
 	const int row = min( preferredRow, max( textHeight,
@@ -259,7 +253,7 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 		playerCount, teamCount, sectionGaps, CS16_HudStyleModern( CS16_HUD_SCOREBOARD ) );
 	if ( !m_bForceDraw )
 	{
-		const int height = spacing.Height( playerCount, teamCount, sectionGaps );
+		const int height = min( availableHeight, spacing.Height( playerCount, teamCount, sectionGaps ) );
 		ystart = min( 90, max( ScoreboardEdgeMargin, ( ScreenHeight - height ) / 2 ) );
 		yend = ScreenHeight - ystart;
 	}
@@ -300,12 +294,9 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 
 	int nextRowY = ystart + spacing.headerHeight;
 	if ( teamCount > 0 )
-	{
 		nextRowY = DrawTeams( nextRowY, spacing.rowHeight, textHeight, spacing.teamHeadingHeight, spacing.sectionGap );
-		nextRowY += spacing.sectionGap;
-	}
 	if ( hasUnassigned )
-		DrawPlayers( nextRowY, spacing.rowHeight, textHeight );
+		DrawPlayers( nextRowY + ( teamCount > 0 ? spacing.sectionGap : 0 ), spacing.rowHeight, textHeight );
 	return 1;
 }
 

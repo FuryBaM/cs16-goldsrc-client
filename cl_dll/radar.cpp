@@ -509,10 +509,16 @@ bool CHudRadar::DrawOverviewRadar(float flTime, int teamNumber)
 
 void CHudRadar::DrawTopRoster()
 {
-	if( g_iUser1 )
+	if( g_iUser1 || gHUD.m_Scoreboard.ShouldDrawScoreboard() )
 		return;
 
-	int teams[2][MAX_PLAYERS];
+	constexpr int maxPlayersPerTeam = 10;
+	const int size = ScreenHeight >= 900 ? 28 : 22;
+	const int step = size + 5;
+	const int centerWide = 96;
+	const int teamOffset = centerWide / 2 + 8;
+	const int slotsPerTeam = min( maxPlayersPerTeam, max( 0, ( ScreenWidth / 2 - teamOffset ) / step ) );
+	int teams[2][maxPlayersPerTeam];
 	int counts[2] = { 0, 0 };
 	int alive[2] = { 0, 0 };
 	for( int i = 1; i <= MAX_PLAYERS; ++i )
@@ -522,19 +528,15 @@ void CHudRadar::DrawTopRoster()
 		const int slot = g_PlayerExtraInfo[i].teamnumber == TEAM_TERRORIST ? 0 :
 			(g_PlayerExtraInfo[i].teamnumber == TEAM_CT ? 1 : -1);
 		if( slot < 0 ) continue;
-		teams[slot][counts[slot]++] = i;
+		if( counts[slot] < slotsPerTeam ) teams[slot][counts[slot]++] = i;
 		if( !g_PlayerExtraInfo[i].dead ) ++alive[slot];
 	}
 	if( !counts[0] && !counts[1] ) return;
 
-	const int size = ScreenHeight >= 900 ? 28 : 22;
-	const int step = size + 5;
-	const int centerWide = 96;
 	const int y = 7;
 	for( int side = 0; side < 2; ++side )
 	{
-		const int edge = ScreenWidth / 2 + (side ? centerWide / 2 + 8 :
-			-centerWide / 2 - 8);
+		const int edge = ScreenWidth / 2 + (side ? teamOffset : -teamOffset);
 		for( int ordinal = 0; ordinal < counts[side]; ++ordinal )
 		{
 			const int player = teams[side][ordinal];
