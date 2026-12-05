@@ -1,0 +1,50 @@
+name: Smoke test Steam GoldSrc
+
+on:
+  workflow_dispatch:
+    inputs:
+      steam_game_dir:
+        description: Optional path to Half-Life in the runner's Steam library
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: steam-goldsrc-smoke
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-goldsrc.yml
+
+  smoke:
+    name: Full Steam GoldSrc smoke test
+    needs: build
+    runs-on: [self-hosted, Windows, X64, steam-goldsrc]
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download verified Win32 client
+        uses: actions/download-artifact@v4
+        with:
+          name: cs16-steam-goldsrc-client-win32
+          path: build/Release
+
+      - name: Run against the installed Steam game
+        shell: powershell
+        env:
+          STEAM_GAME_DIR: ${{ inputs.steam_game_dir }}
+        run: |
+          $steamGameDir = $env:STEAM_GAME_DIR
+          if ([string]::IsNullOrWhiteSpace($steamGameDir)) {
+            $steamGameDir = Join-Path ${env:ProgramFiles(x86)} 'Steam\steamapps\common\Half-Life'
+          }
+          .\scripts\smoke-steam.ps1 -SteamGameDir $steamGameDir -ClientDll .\build\Release\client.dll
+          exit 0

@@ -33,3 +33,19 @@ temporary game copies. On failure, use the logs to identify the stage that did
 not finish. If startup is slow, raise `-TimeoutSeconds`. If map loading or
 sign-on outlasts the wait between commands, raise `-StageFrames` and the overall
 timeout as needed.
+
+## Run in GitHub Actions
+
+Register a self-hosted Windows x64 runner with the custom label `steam-goldsrc`.
+Run the runner in the logged-in desktop session with Steam running, Counter-Strike
+1.6 installed, and OpenGL available. Close any running game before starting the job.
+
+Once the workflow is on the repository's default branch, open **Actions → Smoke
+test Steam GoldSrc → Run workflow** and select the branch to test. Leave
+`steam_game_dir` blank for the default Steam library, or enter the absolute
+path to the `Half-Life` directory on the runner.
+
+The workflow builds and checks the Win32 DLL on a GitHub-hosted runner, then
+runs the smoke test with that artifact on the Steam machine. The job output
+shows the result and the path to the local logs. Pushes and pull requests
+continue to run the build and ABI checks on GitHub-hosted runners.
