@@ -26,6 +26,7 @@
 #include <ctype.h>
 #include "draw_util.h"
 #include "com_weapons.h"
+#include "ui/common/cs_localize.h"
 //#include "vgui_TeamFortressViewport.h"
 
 extern float* GetClientColor(int clientIndex);
@@ -266,31 +267,21 @@ struct
 int CHudSayText::MsgFunc_SayText(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
-	int client_index, argc, numArgs;		// the client who spoke the message
-	char* arg, * fmt, * argv[3] = {};
-	const char* fmt_tran = nullptr;
-	bool allowDead, replaceFirstArgToName, swap;
-	int len;
+	const int client_index = reader.ReadByte();
+	const char *fmt = reader.ReadString();
+	const char *argv[3] = { "", "", "" };
+	int argc = 0;
+	for (; argc < 3 && reader.Remaining() > 0 && !reader.Bad(); ++argc)
+		argv[argc] = reader.ReadString();
 
-	client_index = reader.ReadByte();
+	if (reader.Bad() || client_index > MAX_PLAYERS)
+		return 0;
 
-	// find all arguments
-	arg = reader.ReadString();
-	len = strlen(arg);
-	fmt = new char[len + 1];
-	strcpy(fmt, arg);
-
-	for (argc = 0; argc < 3; argc++)
-	{
-		arg = reader.ReadString();
-		if (!arg[0] && !reader.Valid())
-			break;
-
-		len = strlen(arg);
-		argv[argc] = new char[len + 1];
-		strncpy(argv[argc], arg, len);
-		argv[argc][len] = 0;
-	}
+	const char *fmt_tran = nullptr;
+	int numArgs = argc;
+	bool allowDead = true;
+	bool replaceFirstArgToName = false;
+	bool swap = false;
 
 	// see if argv[0] is translatable
 	if (fmt[0] == '#')
@@ -313,71 +304,28 @@ int CHudSayText::MsgFunc_SayText(const char* pszName, int iSize, void* pbuf)
 		}
 	}
 
-	// no translations
-	if (!fmt_tran)
-	{
-		fmt_tran = fmt;
-		numArgs = argc;
-		allowDead = true;
-		replaceFirstArgToName = false;
-		swap = false;
-	}
-
-	// If text is sent from dead player or spectator
-	// don't draw it, until local player isn't specator or dead.
 	if (!allowDead && !CL_IsDead() && !g_iUser1)
-	{
-		delete[] fmt;
-
-		for (int i = 0; i < 3; i++)
-			if (argv[i]) delete argv[i];
-
 		return 1;
-	}
 
-	if (replaceFirstArgToName)
+	if (replaceFirstArgToName && client_index > 0)
 	{
 		GetPlayerInfo(client_index, &g_PlayerInfoList[client_index]);
-		delete[] argv[0];
-
-		argv[0] = g_PlayerInfoList[client_index].name;
+		if (g_PlayerInfoList[client_index].name)
+			argv[0] = g_PlayerInfoList[client_index].name;
 	}
 
+	const char *args[3] = { argv[0], argv[swap ? 2 : 1], argv[swap ? 1 : 2] };
+	const char *format = fmt_tran ? fmt_tran : fmt;
 	char dst[1024];
-
-	switch (numArgs)
+	if (numArgs > 0)
+		CS16_LocalizeFormat(dst, sizeof(dst), format, args, numArgs);
+	else
 	{
-	case 3:
-		if (swap)
-			snprintf(dst, sizeof(dst), fmt_tran, argv[0], argv[2], argv[1]);
-		else
-			snprintf(dst, sizeof(dst), fmt_tran, argv[0], argv[1], argv[2]);
-		break;
-	case 2:
-		snprintf(dst, sizeof(dst), fmt_tran, argv[0], argv[1]);
-		break;
-	case 1:
-		snprintf(dst, sizeof(dst), fmt_tran, argv[0]);
-		break;
-	case 0:
-		strncpy(dst, fmt_tran, sizeof(dst));
-		dst[sizeof(dst) - 1] = 0;
-		break;
+		strncpy(dst, format, sizeof(dst) - 1);
+		dst[sizeof(dst) - 1] = '\0';
 	}
 
 	SayTextPrint(dst, strlen(dst), client_index);
-
-	delete[] fmt;
-
-	for (int i = 0; i < argc; i++)
-	{
-		// skip second argument if it was replaced by name
-		if (i == 0 && replaceFirstArgToName)
-			continue;
-
-		if (argv[i])
-			delete[] argv[i];
-	}
 
 	return 1;
 }

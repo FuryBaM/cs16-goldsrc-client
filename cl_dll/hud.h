@@ -28,6 +28,7 @@
 #define RGB_GRAY 0x00808080
 
 #include <assert.h>
+#include <string>
 #include <string.h>
 
 #include "wrect.h"
@@ -612,7 +613,6 @@ struct message_parms_t
 	int	totalWidth, totalHeight;
 	int width;
 	int lines;
-	int lineLength;
 	int length;
 	int r, g, b, a;
 	int text;
@@ -664,11 +664,16 @@ public:
 	void MessageScanNextChar( void );
 	void Reset( void );
 
-	client_textmessage_t *AllocMessage( const char *text = NULL, client_textmessage_t *copyFrom = NULL );
-
 private:
-	client_textmessage_t		*m_pMessages[maxHUDMessages];
-	float						m_startTime[maxHUDMessages];
+	void QueueMessage(const client_textmessage_t& message, float time, bool replaceAtPosition);
+
+	struct QueuedMessage
+	{
+		std::string text;
+		client_textmessage_t message{};
+		float startTime = 0.0f;
+	};
+	QueuedMessage m_messages[maxHUDMessages];
 	message_parms_t				m_parms;
 	float						m_gameTitleTime;
 	client_textmessage_t		*m_pGameTitle;

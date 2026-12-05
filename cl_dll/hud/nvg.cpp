@@ -119,7 +119,10 @@ int CHudNVG::MsgFunc_NVGToggle(const char *pszName, int iSize, void *pbuf)
 {
 	BufferReader reader( pszName, pbuf, iSize );
 
-	m_iFlags = reader.ReadByte() ? HUD_DRAW : 0;
+	const bool enable = reader.ReadByte() != 0;
+	if( reader.Bad() )
+		return 0;
+	m_iFlags = enable ? HUD_DRAW : 0;
 
 	if( m_pLight )
 	{

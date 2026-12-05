@@ -39,15 +39,16 @@ Goal: make the existing feature set dependable before expanding it.
 - [ ] Test every stock weapon for firing, reload, recoil, animation, sound, and
   prediction reconciliation under latency and packet loss.
 - [ ] Fix or replace the broken `CL_MuzzleFlash` path.
-- [ ] Audit server-message readers for malformed or truncated payloads and make
-  failure behavior deterministic.
-- [ ] Finish or explicitly retire the incomplete `HudTextPro` and
-  `HudTextArgs` paths.
-- [ ] Replace the fallback handling for unknown HUD text effects with documented,
-  bounded behavior.
-- [ ] Remove stale health-state TODOs after confirming the local state consumers.
-- [ ] Remove the temporary `numericalmenu`, `numericalmenu_clientonly`, and
-  `checkscoreboard` compatibility hacks when their callers no longer need them.
+- [x] Audit active server-message readers for malformed or truncated payloads
+  and make failure behavior deterministic.
+- [x] Match the stock Steam client's `HudTextPro` and `HudTextArgs` behavior
+  for HUD hints and formatted announcements.
+- [x] Show unknown HUD text effects as static text for three seconds, using the
+  standard effect 0 drawing path.
+- [x] Document how `Health` drives the local HUD and life-state checks while
+  `HealthInfo` supplies the scoreboard's HP column.
+- [x] Remove the unused `numericalmenu`, `numericalmenu_clientonly`, and
+  `checkscoreboard` client variables.
 - [ ] Verify repeated map changes and reconnects do not leak VGUI panels, Steam
   avatar textures, temporary entities, or Discord handles.
 

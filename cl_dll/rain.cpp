@@ -465,6 +465,8 @@ int __MsgFunc_ReceiveW(const char *pszName, int iSize, void *pbuf)
 	BufferReader reader( pszName, pbuf, iSize);
 
 	int iWeatherType = reader.ReadByte();
+	if( reader.Bad() )
+		return 0;
 
 	if( iWeatherType == 0 )
 	{

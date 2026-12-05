@@ -74,7 +74,10 @@ int CHudTrain::MsgFunc_Train(const char *pszName,  int iSize, void *pbuf)
 	BufferReader reader(pszName, pbuf, iSize );
 
 	// update Train data
-	m_iPos = reader.ReadByte();
+	const int position = reader.ReadByte();
+	if (reader.Bad())
+		return 0;
+	m_iPos = position;
 
 	if (m_iPos)
 		m_iFlags |= HUD_ACTIVE;

@@ -62,8 +62,10 @@ int CHudRadio::MsgFunc_SendAudio( const char *pszName, int iSize, void *pbuf )
 	BufferReader reader( pszName, pbuf, iSize );
 
 	int SenderID = reader.ReadByte( );
-	char *sentence = reader.ReadString( );
-	int pitch = reader.ReadShort( );
+	const char *sentence = reader.ReadString();
+	int pitch = reader.ReadShort();
+	if( reader.Bad() )
+		return 0;
 
 	Broadcast( sentence, pitch );
 
@@ -81,7 +83,10 @@ int CHudRadio::MsgFunc_ReloadSound( const char *pszName, int iSize, void *pbuf )
 	BufferReader reader( pszName, pbuf, iSize );
 
 	int vol = reader.ReadByte( );
-	if ( reader.ReadByte( ) )
+	const bool generic = reader.ReadByte() != 0;
+	if ( reader.Bad() )
+		return 0;
+	if ( generic )
 	{
 		gEngfuncs.pfnPlaySoundByName( "weapons/generic_reload.wav", vol / 255.0f );
 	}
@@ -146,6 +151,8 @@ int CHudRadio::MsgFunc_BotVoice( const char *pszName, int iSize, void *buf )
 
 	int enable   = reader.ReadByte();
 	int entIndex = reader.ReadByte();
+	if( reader.Bad() || entIndex > MAX_PLAYERS )
+		return 0;
 
 	HUD_VoiceStatus( entIndex, enable );
 

@@ -179,6 +179,8 @@ int CHudMOTD :: MsgFunc_MOTD( const char *pszName, int iSize, void *pbuf )
 
 	int is_finished = reader.ReadByte();
 	const char* chunk = reader.ReadString();
+	if (reader.Bad())
+		return 0;
 
 	if (ignoreThisMotd)
 	{

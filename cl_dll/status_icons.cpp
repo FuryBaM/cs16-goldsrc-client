@@ -88,13 +88,17 @@ int CHudStatusIcons::MsgFunc_StatusIcon(const char* pszName, int iSize, void* pb
 	BufferReader reader(pszName, pbuf, iSize);
 
 	int ShouldEnable = reader.ReadByte();
-	char* pszIconName = reader.ReadString();
+	const char* pszIconName = reader.ReadString();
+	if (reader.Bad())
+		return 0;
 
 	if (ShouldEnable)
 	{
 		int r = reader.ReadByte();
 		int g = reader.ReadByte();
 		int b = reader.ReadByte();
+		if (reader.Bad())
+			return 0;
 		EnableIcon(pszIconName, r, g, b);
 		m_iFlags |= HUD_DRAW;
 	}

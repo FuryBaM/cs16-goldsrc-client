@@ -54,8 +54,8 @@ int CHudMessage::VidInit(void)
 
 void CHudMessage::Reset(void)
 {
-	memset(m_pMessages, 0, sizeof(m_pMessages[0]) * maxHUDMessages);
-	memset(m_startTime, 0, sizeof(m_startTime[0]) * maxHUDMessages);
+	for (auto& entry : m_messages)
+		entry.text.clear();
 
 	m_gameTitleTime = 0;
 	m_pGameTitle = NULL;
@@ -106,7 +106,7 @@ int	CHudMessage::XPosition(float x, int width, int totalWidth)
 
 	if (xPos + width > ScreenWidth)
 		xPos = ScreenWidth - width;
-	else if (xPos < 0)
+	if (xPos < 0)
 		xPos = 0;
 
 	return xPos;
@@ -272,27 +272,18 @@ void CHudMessage::MessageScanStart(void)
 
 void CHudMessage::MessageDrawScan(client_textmessage_t* pMessage, float time)
 {
-	int i, j, length, width;
-	const char* pText;
-	unsigned char line[80];
 	char legacyText[4096];
-
-	// HudText is drawn one byte at a time through the legacy GoldSrc font.
-	// Convert valid UTF-8 as a whole first; otherwise every UTF-8 byte becomes
-	// a separate mojibake glyph.
-	pText = CS16_LegacyHudText(pMessage->pMessage, legacyText, sizeof(legacyText));
+	const char* text = CS16_LegacyHudText(pMessage->pMessage, legacyText, sizeof(legacyText));
 	const bool unicodeMessage = CS16_HudTextNeedsUnicode(legacyText);
-	// Count lines
 	m_parms.lines = 1;
 	m_parms.time = time;
 	m_parms.pMessage = pMessage;
-	length = 0;
-	width = 0;
+	m_parms.length = 0;
 	m_parms.totalWidth = 0;
-	Con_UtfProcessChar(0);
-	while (*pText)
+	int width = 0;
+	for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p; ++p)
 	{
-		if (*pText == '\n')
+		if (*p == '\n')
 		{
 			m_parms.lines++;
 			if (width > m_parms.totalWidth)
@@ -301,56 +292,31 @@ void CHudMessage::MessageDrawScan(client_textmessage_t* pMessage, float time)
 		}
 		else
 		{
-			int uch = Con_UtfProcessChar((unsigned char)*pText);
-
-			if (!uch)
-			{
-				pText++;
-				continue;
-			}
-			width += DrawUtils::HudCharacterWidth(uch, unicodeMessage);
+			width += DrawUtils::HudCharacterWidth(*p, unicodeMessage);
 		}
-		pText++;
-		length++;
+		++m_parms.length;
 	}
-	m_parms.length = length;
+	if (width > m_parms.totalWidth)
+		m_parms.totalWidth = width;
 	m_parms.totalHeight = (m_parms.lines * gHUD.GetCharHeight());
-
-
 	m_parms.y = YPosition(pMessage->y, m_parms.totalHeight);
-	pText = legacyText;
-
 	m_parms.charTime = 0;
 
 	MessageScanStart();
 
-	for (i = 0; i < m_parms.lines; i++)
+	const unsigned char* line = reinterpret_cast<const unsigned char*>(text);
+	while (*line)
 	{
-		m_parms.lineLength = 0;
 		m_parms.width = 0;
-		while (*pText && *pText != '\n' && m_parms.lineLength < sizeof(line) - 1)
-		{
-			unsigned char c = *pText;
-			line[m_parms.lineLength] = c;
-			m_parms.lineLength++;
-			int uch = Con_UtfProcessChar(c);
-
-			if (!uch)
-			{
-				pText++;
-				continue;
-			}
-			m_parms.width += DrawUtils::HudCharacterWidth(uch, unicodeMessage);
-			pText++;
-		}
-		pText++;		// Skip LF
-		line[m_parms.lineLength] = 0;
+		const unsigned char* end = line;
+		for (; *end && *end != '\n'; ++end)
+			m_parms.width += DrawUtils::HudCharacterWidth(*end, unicodeMessage);
 
 		m_parms.x = XPosition(pMessage->x, m_parms.width, m_parms.totalWidth);
 
-		for (j = 0; j < m_parms.lineLength; j++)
+		for (; line != end; ++line)
 		{
-			m_parms.text = line[j];
+			m_parms.text = *line;
 			int next = m_parms.x +
 				DrawUtils::HudCharacterWidth(m_parms.text, unicodeMessage);
 			MessageScanNextChar();
@@ -362,16 +328,15 @@ void CHudMessage::MessageDrawScan(client_textmessage_t* pMessage, float time)
 		}
 
 		m_parms.y += gHUD.GetCharHeight();
+		if (*line == '\n')
+			++line;
 	}
 }
 
 
 int CHudMessage::Draw(float fTime)
 {
-	int i, drawn;
-	client_textmessage_t* pMessage;
-	float endTime;
-
+	int drawn;
 	drawn = 0;
 
 	if (m_gameTitleTime > 0)
@@ -406,43 +371,23 @@ int CHudMessage::Draw(float fTime)
 			drawn = 1;
 		}
 	}
-	// Fixup level transitions
-	for (i = 0; i < maxHUDMessages; i++)
+	// MessageDrawScan uses m_parms.time for the current message's local time.
+	const float previousTime = m_parms.time;
+	for (auto& entry : m_messages)
 	{
-		// Assume m_parms.time contains last time
-		if (m_pMessages[i])
+		if (!entry.text.empty())
 		{
-			pMessage = m_pMessages[i];
-			if (m_startTime[i] > gHUD.m_flTime)
-				m_startTime[i] = gHUD.m_flTime + m_parms.time - m_startTime[i] + 0.2;	// Server takes 0.2 seconds to spawn, adjust for this
-		}
-	}
+			if (entry.startTime > gHUD.m_flTime)
+				entry.startTime = gHUD.m_flTime + previousTime - entry.startTime + 0.2f;
+			client_textmessage_t* pMessage = &entry.message;
 
-	for (i = 0; i < maxHUDMessages; i++)
-	{
-		if (m_pMessages[i])
-		{
-			pMessage = m_pMessages[i];
-
-			// This is when the message is over
-			switch (pMessage->effect)
-			{
-				// TODO: HACK to prevent crashing
-			default:
-			case 0:
-			case 1:
-				endTime = m_startTime[i] + pMessage->fadein + pMessage->fadeout + pMessage->holdtime;
-				break;
-
-				// Fade in is per character in scanning messages
-			case 2:
-				endTime = m_startTime[i] + (pMessage->fadein * strlen(pMessage->pMessage)) + pMessage->fadeout + pMessage->holdtime;
-				break;
-			}
+			// Effect 2 uses the fade-in duration for each character.
+			const float fadeIn = pMessage->fadein * (pMessage->effect == 2 ? entry.text.size() : 1);
+			const float endTime = entry.startTime + fadeIn + pMessage->fadeout + pMessage->holdtime;
 
 			if (fTime <= endTime)
 			{
-				float messageTime = fTime - m_startTime[i];
+				float messageTime = fTime - entry.startTime;
 
 				// Draw the message
 				// effect 0 is fade in/fade out
@@ -454,12 +399,7 @@ int CHudMessage::Draw(float fTime)
 			}
 			else
 			{
-				// The message is over
-				if (!strcmp(m_pMessages[i]->pName, "Custom"))
-				{
-					delete[] m_pMessages[i]->pMessage;
-				}
-				m_pMessages[i] = NULL;
+				entry.text.clear();
 			}
 		}
 	}
@@ -474,129 +414,109 @@ int CHudMessage::Draw(float fTime)
 }
 
 
-void CHudMessage::MessageAdd(const char* pName, float time)
+namespace
 {
-	int i, j;
-	client_textmessage_t* tempMessage;
-
-	for (i = 0; i < maxHUDMessages; i++)
+client_textmessage_t ResolveHudText(const char* name)
+{
+	client_textmessage_t message{};
+	const char* key = name[0] == '#' ? name + 1 : name;
+	if (const client_textmessage_t* title = TextMessageGet(key))
+		message = *title;
+	else
 	{
-		if (!m_pMessages[i])
-		{
-			// Trim off a leading # if it's there
-			if (pName[0] == '#')
-				tempMessage = TextMessageGet(pName + 1);
-			else
-				tempMessage = TextMessageGet(pName);
-
-			client_textmessage_t* message;
-			if (tempMessage)
-			{
-				if (tempMessage->pMessage[0] == '#')
-				{
-					message = AllocMessage(CS16_Localize(tempMessage->pMessage), tempMessage);
-				}
-				else if (!strcmp(tempMessage->pName, "Custom")) // Hey, it's mine way of detecting allocated message
-				{
-					message = AllocMessage(tempMessage->pMessage, tempMessage);
-				}
-				else
-				{
-					message = tempMessage;
-				}
-			}
-			else
-			{
-				if (pName[0] == '#')
-					pName = CS16_Localize(pName);
-
-				// If we couldnt find it in the titles.txt, just create it
-				message = AllocMessage(pName);
-
-				message->effect = 2;
-				message->r1 = message->g1 = message->b1 = message->a1 = 100;
-				message->r2 = 240;
-				message->g2 = 110;
-				message->b2 = 0;
-				message->a2 = 0;
-				message->x = -1;		// Centered
-				message->y = 0.7;
-				message->fadein = 0.01;
-				message->fadeout = 1.5;
-				message->fxtime = 0.25;
-				message->holdtime = 5;
-			}
-
-			// HudText carries no arguments, so a "%s1" in the title can only
-			// be dropped -- printing it raw is what the stock client avoids by
-			// sending these through HudTextArgs instead.
-			if (message->pMessage && CS16_HasFormatPlaceholder(message->pMessage))
-			{
-				char stripped[512];
-				strncpy(stripped, message->pMessage, sizeof(stripped));
-				stripped[sizeof(stripped) - 1] = 0;
-				CS16_StripFormatPlaceholders(stripped);
-				message = AllocMessage(stripped, message);
-			}
-
-			// safety check - don't add empty messages
-			if (!message->pMessage || message->pMessage[0] == '\0')
-			{
-				// clean up custom messages
-				if (!strcmp(message->pName, "Custom"))
-				{
-					delete[] message->pMessage;
-				}
-				return; // bail out if message is empty
-			}
-
-			for (j = 0; j < maxHUDMessages; j++)
-			{
-				if (m_pMessages[j])
-				{
-					// is this message already in the list
-					if (!strcmp(message->pMessage, m_pMessages[j]->pMessage))
-					{
-						if (!strcmp(message->pName, "Custom"))
-						{
-							delete[] message->pMessage;
-						}
-						return;
-					}
-
-					// get rid of any other messages in same location (only one displays at a time)
-					if (fabs(message->y - m_pMessages[j]->y) < 0.0001 && fabs(message->x - m_pMessages[j]->x) < 0.0001)
-					{
-						if (!strcmp(m_pMessages[j]->pName, "Custom"))
-						{
-							delete[] m_pMessages[j]->pMessage;
-						}
-						m_pMessages[j] = NULL;
-					}
-				}
-			}
-
-			m_pMessages[i] = message;
-			m_startTime[i] = time;
-			return;
-		}
+		message.effect = 2;
+		message.r1 = message.g1 = message.b1 = message.a1 = 100;
+		message.r2 = 240;
+		message.g2 = 110;
+		message.x = -1;
+		message.y = 0.7f;
+		message.fadein = 0.01f;
+		message.fadeout = 1.5f;
+		message.fxtime = 0.25f;
+		message.holdtime = 5.0f;
 	}
+	if (!message.pMessage)
+		message.pMessage = name;
+	if (message.pMessage[0] == '#')
+		message.pMessage = CS16_Localize(message.pMessage);
+
+	return message;
+}
 }
 
+void CHudMessage::QueueMessage(const client_textmessage_t& message, float time, bool replaceAtPosition)
+{
+	if (!message.pMessage || !message.pMessage[0])
+		return;
+
+	QueuedMessage* slot = nullptr;
+	for (auto& entry : m_messages)
+	{
+		if (entry.text.empty())
+		{
+			if (!slot)
+				slot = &entry;
+		}
+		else if (replaceAtPosition && entry.text == message.pMessage)
+			return;
+	}
+	if (!slot)
+		return;
+
+	if (replaceAtPosition)
+	{
+		for (auto& entry : m_messages)
+		{
+			if (!entry.text.empty() && fabs(message.x - entry.message.x) < 0.0001f &&
+				fabs(message.y - entry.message.y) < 0.0001f)
+				entry.text.clear();
+		}
+	}
+
+	slot->text = message.pMessage;
+	slot->message = message;
+	slot->message.pMessage = slot->text.c_str();
+	if (message.effect < 0 || message.effect > 2)
+	{
+		// Unknown effects show static text for three seconds. Normalize the
+		// queued copy so rendering and expiration agree on the same effect.
+		slot->message.effect = 0;
+		slot->message.fadein = 0.0f;
+		slot->message.holdtime = 3.0f;
+		slot->message.fadeout = 0.0f;
+		slot->message.fxtime = 0.0f;
+	}
+	slot->startTime = time;
+	m_parms.time = time;
+	m_iFlags |= HUD_DRAW;
+}
+
+void CHudMessage::MessageAdd(const char* pName, float time)
+{
+	client_textmessage_t message = ResolveHudText(pName);
+
+	// Plain HUD messages have no arguments.
+	char stripped[512];
+	if (CS16_HasFormatPlaceholder(message.pMessage))
+	{
+		strncpy(stripped, message.pMessage, sizeof(stripped) - 1);
+		stripped[sizeof(stripped) - 1] = 0;
+		CS16_StripFormatPlaceholders(stripped);
+		message.pMessage = stripped;
+	}
+
+	QueueMessage(message, time, true);
+}
 
 int CHudMessage::MsgFunc_HudText(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
 
-	char* pString = reader.ReadString();
+	const char* pString = reader.ReadString();
+	if (reader.Bad())
+		return 0;
 
 	MessageAdd(pString, gHUD.m_flTime);
-	// Remember the time -- to fix up level transitions
-	m_parms.time = gHUD.m_flTime;
-
-	// Turn on drawing
-	m_iFlags |= HUD_DRAW;
-
 	return 1;
 }
 
@@ -617,56 +537,16 @@ int CHudMessage::MsgFunc_GameTitle(const char* pszName, int iSize, void* pbuf)
 
 void CHudMessage::MessageAdd(client_textmessage_t* newMessage)
 {
-	client_textmessage_t* message;
-
-	m_parms.time = gHUD.m_flTime;
-
-	// Turn on drawing
-	m_iFlags |= HUD_DRAW;
-
-	if (!strcmp(newMessage->pName, "Custom")) // Hey, it's mine way of detecting allocated message
-	{
-		message = AllocMessage(newMessage->pMessage, newMessage);
-	}
-	else
-	{
-		message = newMessage;
-	}
-
-	for (int i = 0; i < maxHUDMessages; i++)
-	{
-		if (!m_pMessages[i])
-		{
-			m_pMessages[i] = message;
-			m_startTime[i] = gHUD.m_flTime;
-			return;
-		}
-	}
-
+	QueueMessage(*newMessage, gHUD.m_flTime, false);
 }
-
 
 int CHudMessage::MsgFunc_HudTextPro(const char* pszName, int iSize, void* pbuf)
 {
-	const char* sz;
-	int hint;
-	BufferReader reader(pszName, pbuf, iSize);
-	sz = reader.ReadString();
-	hint = reader.ReadByte();
-
-	MessageAdd(sz, gHUD.m_flTime/*, hint, Newfont*/); // TODO
-
-	// Remember the time -- to fix up level transitions
-	m_parms.time = gHUD.m_flTime;
-
-	// Turn on drawing
-	m_iFlags |= HUD_DRAW;
-	return 1;
+	// Steam handles HudText and HudTextPro alike. The server decides which
+	// optional hints to send using the player's _ah userinfo.
+	return MsgFunc_HudText(pszName, iSize, pbuf);
 }
 
-// The bomb, hostage and VIP announcements arrive here: a titles.txt token plus
-// the names to substitute into its %s1..%s4 placeholders. The drawing code walks
-// a plain string, so the arguments are baked in before the message is queued.
 int CHudMessage::MsgFunc_HudTextArgs(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
@@ -675,94 +555,35 @@ int CHudMessage::MsgFunc_HudTextArgs(const char* pszName, int iSize, void* pbuf)
 	strncpy(szName, reader.ReadString(), sizeof(szName));
 	szName[sizeof(szName) - 1] = 0;
 
-	reader.ReadByte(); // hint message flag, unused by this HUD
+	// The legacy hint byte still precedes the argument count on the wire.
+	reader.ReadByte();
 
-	int argCount = reader.ReadByte();
-	if (argCount < 0)
-		argCount = 0;
-	if (argCount > 4)
-		argCount = 4;
+	const int argCount = reader.ReadByte();
+	const char *rawArgs[4] = { "", "", "", "" };
+	for (int i = 0; i < argCount && !reader.Bad(); ++i)
+	{
+		const char *arg = reader.ReadString();
+		if (i < 4)
+			rawArgs[i] = arg;
+	}
+	if (reader.Bad())
+		return 0;
 
-	static char szArgs[4][128];
+	char szArgs[4][128];
 	const char* args[4] = { szArgs[0], szArgs[1], szArgs[2], szArgs[3] };
 	for (int i = 0; i < 4; i++)
 	{
-		const char* value = i < argCount ? CS16_Localize(reader.ReadString()) : "";
+		const char* value = CS16_Localize(rawArgs[i]);
 		strncpy(szArgs[i], value, sizeof(szArgs[i]));
 		szArgs[i][sizeof(szArgs[i]) - 1] = 0;
 	}
 
-	const char* key = szName[0] == '#' ? szName + 1 : szName;
-	client_textmessage_t* found = TextMessageGet(key);
-	const char* format = found && found->pMessage ? found->pMessage : szName;
-	if (format[0] == '#')
-		format = CS16_Localize(format);
-
+	client_textmessage_t message = ResolveHudText(szName);
 	char text[512];
-	CS16_LocalizeFormat(text, sizeof(text), format, args, 4);
+	CS16_LocalizeFormat(text, sizeof(text), message.pMessage, args, 4);
 	CS16_StripFormatPlaceholders(text);
-	if (!text[0])
-		return 1;
 
-	// Keep the title's own placement and colours where titles.txt has them.
-	client_textmessage_t message;
-	if (found)
-	{
-		message = *found;
-	}
-	else
-	{
-		memset(&message, 0, sizeof(message));
-		message.effect = 2;
-		message.r1 = message.g1 = message.b1 = message.a1 = 100;
-		message.r2 = 240;
-		message.g2 = 110;
-		message.b2 = 0;
-		message.a2 = 0;
-		message.x = -1;		// Centered
-		message.y = 0.7f;
-		message.fadein = 0.01f;
-		message.fadeout = 1.5f;
-		message.fxtime = 0.25f;
-		message.holdtime = 5.0f;
-	}
-
-	// MessageAdd() takes a copy of anything named "Custom", so pointing at the
-	// stack buffer here is safe.
-	message.pName = "Custom";
 	message.pMessage = text;
 	MessageAdd(&message);
-
-	m_parms.time = gHUD.m_flTime;
-	m_iFlags |= HUD_DRAW;
-
 	return 1;
-}
-
-client_textmessage_t* CHudMessage::AllocMessage(const char* text, client_textmessage_t* copyFrom)
-{
-	const int MAX_CUSTOM_MESSAGES = 16;
-	const int MAX_CUSTOM_MESSAGES_MASK = (MAX_CUSTOM_MESSAGES - 1);
-	static client_textmessage_t	g_pCustomMessage[MAX_CUSTOM_MESSAGES] = { };
-	static int g_iCustomMessageMod = 0;
-
-	client_textmessage_t* ret = &g_pCustomMessage[g_iCustomMessageMod];
-	g_iCustomMessageMod = (g_iCustomMessageMod + 1) & MAX_CUSTOM_MESSAGES_MASK;
-
-	if (copyFrom)
-	{
-		*ret = *copyFrom;
-	}
-
-	if (text)
-	{
-		int len = strlen(text);
-		char* szCustomText = new char[len + 1];
-		strcpy(szCustomText, text);
-
-		ret->pName = "Custom";
-		ret->pMessage = szCustomText;
-	}
-
-	return ret;
 }

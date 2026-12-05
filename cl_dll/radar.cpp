@@ -187,10 +187,11 @@ int CHudRadar::MsgFunc_Radar(const char *pszName,  int iSize, void *pbuf )
 {
 	BufferReader reader( pszName, pbuf, iSize );
 
-	int index = reader.ReadByte();
-	g_PlayerExtraInfo[index].origin.x = reader.ReadCoord();
-	g_PlayerExtraInfo[index].origin.y = reader.ReadCoord();
-	g_PlayerExtraInfo[index].origin.z = reader.ReadCoord();
+	const int index = reader.ReadByte();
+	const Vector origin = reader.ReadCoordVector();
+	if( reader.Bad() || index <= 0 || index > MAX_PLAYERS )
+		return 0;
+	g_PlayerExtraInfo[index].origin = origin;
 	return 1;
 }
 
@@ -700,9 +701,11 @@ int CHudRadar::MsgFunc_BombDrop(const char *pszName, int iSize, void *pbuf)
 {
 	BufferReader reader( pszName, pbuf, iSize );
 
-	g_PlayerExtraInfo[33].origin.x = reader.ReadCoord();
-	g_PlayerExtraInfo[33].origin.y = reader.ReadCoord();
-	g_PlayerExtraInfo[33].origin.z = reader.ReadCoord();
+	const Vector origin = reader.ReadCoordVector();
+	const int planted = reader.ReadByte();
+	if( reader.Bad() )
+		return 0;
+	g_PlayerExtraInfo[33].origin = origin;
 
 	g_PlayerExtraInfo[33].radarflashes = 99999;
 	g_PlayerExtraInfo[33].radarflashtime = gHUD.m_flTime;
@@ -711,10 +714,9 @@ int CHudRadar::MsgFunc_BombDrop(const char *pszName, int iSize, void *pbuf)
 	g_PlayerExtraInfo[33].dead = false;
 	g_PlayerExtraInfo[33].nextflash = true;
 
-	int Flag = reader.ReadByte();
-	g_PlayerExtraInfo[33].playerclass = Flag;
+	g_PlayerExtraInfo[33].playerclass = planted;
 
-	if( Flag ) // bomb planted
+	if( planted ) // bomb planted
 	{
 		// The round timer is replaced by the bomb state from here on, so the
 		// flag has to be raised, not cleared: the spectator HUD reads it to
@@ -739,12 +741,11 @@ int CHudRadar::MsgFunc_HostagePos(const char *pszName, int iSize, void *pbuf)
 
 	BufferReader reader( pszName, pbuf, iSize );
 	int Flag = reader.ReadByte();
-	int idx = reader.ReadByte();
-	if( idx <= MAX_HOSTAGES )
+	const int idx = reader.ReadByte();
+	const Vector origin = reader.ReadCoordVector();
+	if( !reader.Bad() && idx <= MAX_HOSTAGES )
 	{
-		g_HostageInfo[idx].origin.x = reader.ReadCoord();
-		g_HostageInfo[idx].origin.y = reader.ReadCoord();
-		g_HostageInfo[idx].origin.z = reader.ReadCoord();
+		g_HostageInfo[idx].origin = origin;
 		g_HostageInfo[idx].dead = false;
 
 		if( Flag == 1 ) // first message about this hostage, start flashing
@@ -762,7 +763,7 @@ int CHudRadar::MsgFunc_HostageK(const char *pszName, int iSize, void *pbuf)
 {
 	BufferReader reader( pszName, pbuf, iSize );
 	int idx = reader.ReadByte();
-	if ( idx <= MAX_HOSTAGES )
+	if ( !reader.Bad() && idx <= MAX_HOSTAGES )
 	{
 		g_HostageInfo[idx].dead = true;
 		g_HostageInfo[idx].radarflashtime = gHUD.m_flTime;
@@ -777,10 +778,10 @@ int CHudRadar::MsgFunc_Location(const char *pszName, int iSize, void *pbuf)
 {
 	BufferReader reader( pszName, pbuf, iSize );
 
-	int player = reader.ReadByte();
-	if( player <= MAX_PLAYERS )
+	const int player = reader.ReadByte();
+	const char *location = reader.ReadString();
+	if( !reader.Bad() && player > 0 && player <= MAX_PLAYERS )
 	{
-		const char *location = reader.ReadString();
 
 		strncpy( g_PlayerExtraInfo[player].location, location, sizeof( g_PlayerExtraInfo[player].location ) );
 		g_PlayerExtraInfo[player].location[31] = 0;

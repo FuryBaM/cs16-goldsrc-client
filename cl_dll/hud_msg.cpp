@@ -15,6 +15,7 @@
 //
 //  hud_msg.cpp
 //
+#include <cmath>
 #include "hud.h"
 #include "cl_util.h"
 #include "parsemsg.h"
@@ -151,7 +152,10 @@ int CHud::MsgFunc_InitHUD(const char* pszName, int iSize, void* pbuf)
 int CHud::MsgFunc_GameMode(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
-	m_Teamplay = reader.ReadByte();
+	const int teamplay = reader.ReadByte();
+	if (reader.Bad())
+		return 0;
+	m_Teamplay = teamplay;
 
 	return 1;
 }
@@ -159,7 +163,10 @@ int CHud::MsgFunc_GameMode(const char* pszName, int iSize, void* pbuf)
 int CHud::MsgFunc_Concuss(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
-	m_iConcussionEffect = reader.ReadByte();
+	const int concussion = reader.ReadByte();
+	if (reader.Bad())
+		return 0;
+	m_iConcussionEffect = concussion;
 	if (m_iConcussionEffect)
 		this->m_StatusIcons.EnableIcon("dmg_concuss", 255, 160, 0);
 	else
@@ -172,6 +179,8 @@ int CHud::MsgFunc_ShadowIdx(const char* pszName, int iSize, void* pbuf)
 	BufferReader reader(pszName, pbuf, iSize);
 
 	int idx = reader.ReadLong();
+	if (reader.Bad())
+		return 0;
 	g_StudioRenderer.StudioSetShadowSprite(idx);
 	return 1;
 }
@@ -179,36 +188,24 @@ int CHud::MsgFunc_ShadowIdx(const char* pszName, int iSize, void* pbuf)
 int CHud::MsgFunc_ServerName(const char* name, int size, void* buf)
 {
 	BufferReader reader(name, buf, size);
-	strncpy(gHUD.m_szServerName, reader.ReadString(), 64);
+	const char *serverName = reader.ReadString();
+	if (reader.Bad())
+		return 0;
+	strncpy(gHUD.m_szServerName, serverName, 64);
 	gHUD.m_szServerName[63] = 0;
 	return 1;
 }
 
 int CHud::MsgFunc_Fog(const char* pszName, int iSize, void* pbuf)
 {
-	//int flags;
-
-	memset(&g_FogParameters, 0, sizeof(FogParameters));
-
 	BufferReader reader(pszName, pbuf, iSize);
-
-	g_FogParameters.affectsSkyBox = false;
-	g_FogParameters.color[0] = reader.ReadByte();
-	g_FogParameters.color[1] = reader.ReadByte();
-	g_FogParameters.color[2] = reader.ReadByte();
-
-	union
-	{
-		float f;
-		char b[4];
-	} density;
-
-	density.b[0] = reader.ReadByte();
-	density.b[1] = reader.ReadByte();
-	density.b[2] = reader.ReadByte();
-	density.b[3] = reader.ReadByte();
-
-	g_FogParameters.density = density.f;
+	FogParameters fog = {};
+	for (int i = 0; i < 3; ++i)
+		fog.color[i] = reader.ReadByte();
+	fog.density = reader.ReadFloat();
+	if (reader.Bad() || !std::isfinite(fog.density))
+		return 0;
+	g_FogParameters = fog;
 
 	if (cl_fog_density)
 		gEngfuncs.Cvar_SetValue(cl_fog_density->name, g_FogParameters.density);

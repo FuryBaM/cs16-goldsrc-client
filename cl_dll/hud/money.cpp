@@ -32,6 +32,7 @@ version.
 #include "stdlib.h"
 #include "math.h"
 
+#include <climits>
 #include "hud.h"
 #include "cl_util.h"
 #include "parsemsg.h"
@@ -148,10 +149,14 @@ int CHudMoney::Draw(float flTime)
 int CHudMoney::MsgFunc_Money(const char *pszName, int iSize, void *pbuf)
 {
 	BufferReader buf( pszName, pbuf, iSize );
-	int iOldCount = m_iMoneyCount;
-	m_iMoneyCount = buf.ReadLong();
+	const int money = buf.ReadLong();
+	if( buf.Bad() )
+		return 0;
+	const int oldMoney = m_iMoneyCount;
+	m_iMoneyCount = money;
 	gEngfuncs.Cvar_SetValue( gHUD.cscl_currentmoney->name, m_iMoneyCount );
-	m_iDelta = m_iMoneyCount - iOldCount;
+	const int64_t delta = static_cast<int64_t>(money) - oldMoney;
+	m_iDelta = static_cast<int>(bound(-INT_MAX, delta, INT_MAX));
 	m_fFade = 5.0f; //fade for 5 seconds
 	m_iFlags |= HUD_DRAW;
 	return 1;
@@ -161,7 +166,10 @@ int CHudMoney::MsgFunc_BlinkAcct(const char *pszName, int iSize, void *pbuf)
 {
 	BufferReader buf( pszName, pbuf, iSize );
 
-	m_iBlinkAmt = buf.ReadByte();
+	const int amount = buf.ReadByte();
+	if( buf.Bad() )
+		return 0;
+	m_iBlinkAmt = amount;
 	m_fBlinkTime = 0;
 	return 1;
 }

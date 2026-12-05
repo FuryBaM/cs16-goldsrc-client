@@ -66,6 +66,8 @@ int CHudFlashlight::MsgFunc_FlashBat(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
 	int x = reader.ReadByte();
+	if (reader.Bad())
+		return 0;
 	m_iBat = x;
 	m_flBat = ((float)x) / 100.0;
 
@@ -75,8 +77,11 @@ int CHudFlashlight::MsgFunc_FlashBat(const char* pszName, int iSize, void* pbuf)
 int CHudFlashlight::MsgFunc_Flashlight(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
-	m_fOn = reader.ReadByte();
+	const int on = reader.ReadByte();
 	int x = reader.ReadByte();
+	if (reader.Bad())
+		return 0;
+	m_fOn = on;
 	m_iBat = x;
 	m_flBat = ((float)x) / 100.0;
 

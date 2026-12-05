@@ -346,7 +346,10 @@ void CHudSpectatorGui::CalcAllNeededData()
 int CHudSpectatorGui::MsgFunc_SpecHealth(const char* name, int size, void* buf)
 {
     BufferReader r(name, buf, size);
-    g_PlayerExtraInfo[g_iUser2].health = r.ReadByte();
+    const int hp = r.ReadByte();
+    if (r.Bad() || g_iUser2 <= 0 || g_iUser2 > MAX_PLAYERS)
+        return 0;
+    g_PlayerExtraInfo[g_iUser2].health = hp;
     m_iPlayerLastPointedAt = g_iUser2;
     return 1;
 }
@@ -356,6 +359,8 @@ int CHudSpectatorGui::MsgFunc_SpecHealth2(const char* name, int size, void* buf)
     BufferReader r(name, buf, size);
     int hp = r.ReadByte();
     int cl = r.ReadByte();
+    if (r.Bad() || cl <= 0 || cl > MAX_PLAYERS)
+        return 0;
     g_PlayerExtraInfo[cl].health = hp;
     m_iPlayerLastPointedAt = g_iUser2;
     return 1;

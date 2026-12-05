@@ -268,10 +268,15 @@ int CHudTextMessage::MsgFunc_TextMsg(const char* pszName, int iSize, void* pbuf)
 
 	static char szBuf[6][MAX_TEXTMSG_STRING];
 
-	// ReadString hands back a shared static buffer, so keep the raw name before
-	// the lookup overwrites it.
-	static char szRawName[MAX_TEXTMSG_STRING];
-	strncpy(szRawName, reader.ReadString(), MAX_TEXTMSG_STRING);
+	const char *rawName = reader.ReadString();
+	const char *rawArgs[4] = { "", "", "", "" };
+	for (int i = 0; i < 4 && reader.Remaining() > 0 && !reader.Bad(); ++i)
+		rawArgs[i] = reader.ReadString();
+	if (reader.Bad())
+		return 0;
+
+	char szRawName[MAX_TEXTMSG_STRING];
+	strncpy(szRawName, rawName, MAX_TEXTMSG_STRING);
 	szRawName[MAX_TEXTMSG_STRING - 1] = 0;
 
 	char* msg_text = LookupString(szRawName, &msg_dest);
@@ -281,7 +286,7 @@ int CHudTextMessage::MsgFunc_TextMsg(const char* pszName, int iSize, void* pbuf)
 	// keep reading strings and using C format strings for substituting the strings into the localised text string
 	for (int i = 1; i <= 4; i++)
 	{
-		char* raw = reader.ReadString();
+		const char* raw = rawArgs[i - 1];
 		const char* str = i == 2 ? raw : CS16_Localize(raw);
 		strncpy(szBuf[i], str, MAX_TEXTMSG_STRING);
 		szBuf[i][MAX_TEXTMSG_STRING - 1] = 0;

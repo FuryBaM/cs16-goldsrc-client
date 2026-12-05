@@ -540,6 +540,8 @@ int CHudAmmo::MsgFunc_AmmoX(const char* pszName, int iSize, void* pbuf)
 
 	int iIndex = reader.ReadByte();
 	int iCount = reader.ReadByte();
+	if (reader.Bad() || iIndex >= MAX_AMMO_TYPES)
+		return 0;
 
 	gWR.SetAmmo(iIndex, abs(iCount));
 
@@ -551,6 +553,8 @@ int CHudAmmo::MsgFunc_AmmoPickup(const char* pszName, int iSize, void* pbuf)
 	BufferReader reader(pszName, pbuf, iSize);
 	int iIndex = reader.ReadByte();
 	int iCount = reader.ReadByte();
+	if (reader.Bad() || iIndex >= MAX_AMMO_TYPES)
+		return 0;
 
 	// Add ammo to the history
 	gHR.AddToHistory(HISTSLOT_AMMO, iIndex, abs(iCount));
@@ -562,6 +566,8 @@ int CHudAmmo::MsgFunc_WeapPickup(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
 	int iIndex = reader.ReadByte();
+	if (reader.Bad() || iIndex <= 0 || iIndex >= MAX_WEAPONS)
+		return 0;
 
 	// Add the weapon to the history
 	gHR.AddToHistory(HISTSLOT_WEAP, iIndex);
@@ -578,6 +584,8 @@ int CHudAmmo::MsgFunc_ItemPickup(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
 	const char* szName = reader.ReadString();
+	if (reader.Bad())
+		return 0;
 
 	// Add the weapon to the history
 	gHR.AddToHistory(HISTSLOT_ITEM, szName);
@@ -590,7 +598,10 @@ int CHudAmmo::MsgFunc_HideWeapon(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
 
-	gHUD.m_iHideHUDDisplay = reader.ReadByte();
+	const int hideFlags = reader.ReadByte();
+	if (reader.Bad())
+		return 0;
+	gHUD.m_iHideHUDDisplay = hideFlags;
 
 	if (gEngfuncs.IsSpectateOnly())
 		return 1;
@@ -616,6 +627,8 @@ int CHudAmmo::MsgFunc_CurWeapon(const char* pszName, int iSize, void* pbuf)
 	int iState = reader.ReadByte();
 	int iId = reader.ReadChar();
 	int iClip = reader.ReadChar();
+	if (reader.Bad() || iId >= MAX_WEAPONS)
+		return 0;
 
 	if (iId < 1)
 	{
@@ -683,6 +696,12 @@ int CHudAmmo::MsgFunc_WeaponList(const char* pszName, int iSize, void* pbuf)
 	Weapon.iId = reader.ReadChar();
 	Weapon.iFlags = reader.ReadByte();
 	Weapon.iClip = 0;
+	if (reader.Bad() || Weapon.iId <= 0 || Weapon.iId >= MAX_WEAPONS ||
+		Weapon.iSlot < 0 || Weapon.iSlot > MAX_WEAPON_SLOTS ||
+		Weapon.iSlotPos < 0 || Weapon.iSlotPos > MAX_WEAPON_POSITIONS ||
+		Weapon.iAmmoType < -1 || Weapon.iAmmoType >= MAX_AMMO_TYPES ||
+		Weapon.iAmmo2Type < -1 || Weapon.iAmmo2Type >= MAX_AMMO_TYPES)
+		return 0;
 
 	gWR.AddWeapon(&Weapon);
 
@@ -694,14 +713,9 @@ int CHudAmmo::MsgFunc_Crosshair(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
 
-	if (reader.ReadByte() > 0)
-	{
-		m_bDrawCrosshair = true;
-	}
-	else
-	{
-		m_bDrawCrosshair = false;
-	}
+	const bool show = reader.ReadByte() > 0;
+	if (!reader.Bad())
+		m_bDrawCrosshair = show;
 	return 0;
 }
 
@@ -726,6 +740,8 @@ int CHudAmmo::MsgFunc_Brass(const char* pszName, int iSize, void* pbuf)
 	int BounceSoundType = reader.ReadByte();
 	int Life = reader.ReadByte();
 	int Client = reader.ReadByte();
+	if (reader.Bad() || ModelIndex <= 0 || Client > MAX_PLAYERS)
+		return 0;
 
 	float sin, cos, x, y;
 	sin = fabs(Rotation);

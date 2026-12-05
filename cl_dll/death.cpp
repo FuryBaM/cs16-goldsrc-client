@@ -229,10 +229,13 @@ int CHudDeathNotice::MsgFunc_DeathMsg(const char* pszName, int iSize, void* pbuf
 	int killer = reader.ReadByte();
 	int victim = reader.ReadByte();
 	int headshot = reader.ReadByte();
+	const char *weapon = reader.ReadString();
+	if (reader.Bad() || killer > MAX_PLAYERS || (victim > MAX_PLAYERS && victim != 255))
+		return 0;
 
 	char killedwith[32];
 	strncpy(killedwith, "d_", sizeof(killedwith));
-	strncat(killedwith, reader.ReadString(), sizeof(killedwith) - 2);
+	strncat(killedwith, weapon, sizeof(killedwith) - sizeof("d_"));
 
 	//if (gViewPort)
 	//	gViewPort->DeathMsg( killer, victim );

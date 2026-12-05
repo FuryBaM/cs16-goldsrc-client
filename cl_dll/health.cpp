@@ -138,17 +138,20 @@ int CHudHealth::VidInit(void)
 
 int CHudHealth::MsgFunc_Health(const char* pszName, int iSize, void* pbuf)
 {
-	// TODO: update local health data
+	// Local HUD and alive/dead checks use Health. The scoreboard's HP column
+	// is updated separately by HealthInfo.
 	BufferReader reader(pszName, pbuf, iSize);
-	int x = reader.ReadByte();
+	const int health = reader.ReadByte();
+	if (reader.Bad())
+		return 0;
 
 	m_iFlags |= HUD_DRAW;
 
 	// Only update the fade if we've changed health
-	if (x != m_iHealth)
+	if (health != m_iHealth)
 	{
 		m_fFade = FADE_TIME;
-		m_iHealth = x;
+		m_iHealth = health;
 	}
 
 	return 1;
@@ -167,6 +170,8 @@ int CHudHealth::MsgFunc_Damage(const char* pszName, int iSize, void* pbuf)
 
 	for (int i = 0; i < 3; i++)
 		vecFrom[i] = reader.ReadCoord();
+	if (reader.Bad())
+		return 0;
 
 	UpdateTiles(gHUD.m_flTime, bitsDamage);
 
@@ -184,6 +189,8 @@ int CHudHealth::MsgFunc_ScoreAttrib(const char* pszName, int iSize, void* pbuf)
 
 	int index = reader.ReadByte();
 	unsigned char flags = reader.ReadByte();
+	if (reader.Bad() || index <= 0 || index > MAX_PLAYERS)
+		return 0;
 	g_PlayerExtraInfo[index].dead = !!(flags & PLAYER_DEAD);
 	g_PlayerExtraInfo[index].has_c4 = !!(flags & PLAYER_HAS_C4);
 	g_PlayerExtraInfo[index].vip = !!(flags & PLAYER_VIP);
@@ -460,21 +467,24 @@ void CHudHealth::UpdateTiles(float flTime, long bitsDamage)
 int CHudHealth::MsgFunc_ClCorpse(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pbuf, iSize);
-	char* pModel, szModel[64];
+	char szModel[64];
 	Vector origin, angles;
 	float delay;
 	int seq, classID, teamID, playerID;
 
-	pModel = reader.ReadString();
+	const char *pModel = reader.ReadString();
 	origin.x = reader.ReadLong() / 128.0f;
 	origin.y = reader.ReadLong() / 128.0f;
 	origin.z = reader.ReadLong() / 128.0f;
 	angles = reader.ReadCoordVector();
-	delay = gEngfuncs.GetClientTime() + (reader.ReadLong() / 100.0f);
+	delay = reader.ReadLong() / 100.0f;
 	seq = reader.ReadByte();
 	classID = reader.ReadByte();
 	teamID = reader.ReadByte();
 	playerID = reader.ReadByte();
+	if (reader.Bad() || playerID > MAX_PLAYERS || !pModel[0])
+		return 0;
+	delay += gEngfuncs.GetClientTime();
 
 	if (!gHUD.cl_minmodels->value)
 	{
@@ -504,6 +514,7 @@ int CHudHealth::MsgFunc_ClCorpse(const char* pszName, int iSize, void* pbuf)
 
 		strncpy(szModel, sPlayerModelFiles[modelidx], sizeof(szModel));
 	}
+	szModel[sizeof(szModel) - 1] = '\0';
 	CreateCorpse(origin, angles, szModel, delay, seq, classID);
 	return 0;
 }
@@ -529,7 +540,7 @@ int CHudHealth::MsgFunc_HealthInfo(const char* pszName, int iSize, void* buf)
 	int idx = reader.ReadByte();
 	int health = reader.ReadLong();
 
-	if (idx < MAX_PLAYERS)
+	if (!reader.Bad() && idx > 0 && idx <= MAX_PLAYERS)
 		g_PlayerExtraInfo[idx].sb_health = health;
 
 	return 1;
@@ -542,7 +553,7 @@ int CHudHealth::MsgFunc_Account(const char* pszName, int iSize, void* buf)
 	int idx = reader.ReadByte();
 	int account = reader.ReadLong();
 
-	if (idx < MAX_PLAYERS)
+	if (!reader.Bad() && idx > 0 && idx <= MAX_PLAYERS)
 		g_PlayerExtraInfo[idx].sb_account = account;
 
 	return 1;

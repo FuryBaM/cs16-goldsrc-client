@@ -4,6 +4,7 @@
 //
 // $NoKeywords: $
 //=============================================================================
+#include <cmath>
 #include "hud.h"
 #include "cl_util.h"
 #include <string.h>
@@ -563,11 +564,10 @@ int CHudSpectator::Draw(float flTime)
 void CHudSpectator::DirectorMessage(int iSize, void* pbuf)
 {
 	float	value;
-	char* string;
-
 	BufferReader reader("DRCMsg", pbuf, iSize);
-
-	int cmd = reader.ReadByte();
+	const int cmd = reader.ReadByte();
+	if (reader.Bad())
+		return;
 
 	switch (cmd)	// director command byte
 	{
@@ -582,9 +582,15 @@ void CHudSpectator::DirectorMessage(int iSize, void* pbuf)
 		break;
 
 	case DRC_CMD_EVENT:
-		m_lastPrimaryObject = reader.ReadWord();
-		m_lastSecondaryObject = reader.ReadWord();
-		m_iObserverFlags = reader.ReadLong();
+	{
+		const int primary = reader.ReadWord();
+		const int secondary = reader.ReadWord();
+		const int flags = reader.ReadLong();
+		if (reader.Bad() || primary < 0 || secondary < 0)
+			return;
+		m_lastPrimaryObject = primary;
+		m_lastSecondaryObject = secondary;
+		m_iObserverFlags = flags;
 
 		if (m_autoDirector->value)
 		{
@@ -595,26 +601,26 @@ void CHudSpectator::DirectorMessage(int iSize, void* pbuf)
 			g_iUser3 = m_lastSecondaryObject;
 		}
 
-		// gEngfuncs.Con_Printf("Director Camera: %i %i\n", firstObject, secondObject);
 		break;
+	}
 
 	case DRC_CMD_MODE:
-		if (m_autoDirector->value)
-		{
-			SetModes(reader.ReadByte(), -1);
-		}
+	{
+		const int mode = reader.ReadByte();
+		if (!reader.Bad() && m_autoDirector->value)
+			SetModes(mode, -1);
 		break;
+	}
 
 	case DRC_CMD_CAMERA:
 		if (m_autoDirector->value)
 		{
-			vJumpOrigin[0] = reader.ReadCoord();	// position
-			vJumpOrigin[1] = reader.ReadCoord();
-			vJumpOrigin[2] = reader.ReadCoord();
-
-			vJumpAngles[0] = reader.ReadCoord();	// view angle
-			vJumpAngles[1] = reader.ReadCoord();
-			vJumpAngles[2] = reader.ReadCoord();
+			const Vector origin = reader.ReadCoordVector();
+			const Vector angles = reader.ReadCoordVector();
+			if (reader.Bad())
+				return;
+			VectorCopy(origin, vJumpOrigin);
+			VectorCopy(angles, vJumpAngles);
 
 			gEngfuncs.SetViewAngles(vJumpAngles);
 
@@ -624,7 +630,8 @@ void CHudSpectator::DirectorMessage(int iSize, void* pbuf)
 
 	case DRC_CMD_MESSAGE:
 	{
-		client_textmessage_t* msg = &m_HUDMessages[m_lastHudMessage];
+		client_textmessage_t parsed = {};
+		client_textmessage_t* msg = &parsed;
 
 		msg->effect = reader.ReadByte();		// effect
 
@@ -644,13 +651,20 @@ void CHudSpectator::DirectorMessage(int iSize, void* pbuf)
 		msg->holdtime = reader.ReadFloat();	// holdtime
 		msg->fxtime = reader.ReadFloat();	// fxtime;
 
-		strncpy(m_HUDMessageText[m_lastHudMessage], reader.ReadString(), 128);
+		const char *text = reader.ReadString();
+		if (reader.Bad() || !std::isfinite(msg->x) || !std::isfinite(msg->y) ||
+			!std::isfinite(msg->fadein) || !std::isfinite(msg->fadeout) ||
+			!std::isfinite(msg->holdtime) || !std::isfinite(msg->fxtime))
+			return;
+
+		strncpy(m_HUDMessageText[m_lastHudMessage], text, 128);
 		m_HUDMessageText[m_lastHudMessage][127] = 0;	// text
 
 		msg->pMessage = m_HUDMessageText[m_lastHudMessage];
 		msg->pName = "HUD_MESSAGE";
 
-		gHUD.m_Message.MessageAdd(msg);
+		m_HUDMessages[m_lastHudMessage] = parsed;
+		gHUD.m_Message.MessageAdd(&m_HUDMessages[m_lastHudMessage]);
 
 		m_lastHudMessage++;
 		m_lastHudMessage %= MAX_SPEC_HUD_MESSAGES;
@@ -660,13 +674,13 @@ void CHudSpectator::DirectorMessage(int iSize, void* pbuf)
 	break;
 
 	case DRC_CMD_SOUND:
-		string = reader.ReadString();
+	{
+		const char *sound = reader.ReadString();
 		value = reader.ReadFloat();
-
-		// gEngfuncs.Con_Printf("DRC_CMD_FX_SOUND: %s %.2f\n", string, value );
-		gEngfuncs.pEventAPI->EV_PlaySound(0, v_origin, CHAN_BODY, string, value, ATTN_NORM, 0, PITCH_NORM);
-
+		if (!reader.Bad() && sound[0] && std::isfinite(value))
+			gEngfuncs.pEventAPI->EV_PlaySound(0, v_origin, CHAN_BODY, sound, value, ATTN_NORM, 0, PITCH_NORM);
 		break;
+	}
 
 	case DRC_CMD_TIMESCALE:
 		value = reader.ReadFloat();
@@ -675,12 +689,14 @@ void CHudSpectator::DirectorMessage(int iSize, void* pbuf)
 
 
 	case DRC_CMD_STATUS:
+	{
 		reader.ReadLong(); // total number of spectator slots
-		m_iSpectatorNumber = reader.ReadLong(); // total number of spectator
+		const int spectators = reader.ReadLong();
 		reader.ReadWord(); // total number of relay proxies
-
-		//gViewPort->UpdateSpectatorPanel();
+		if (!reader.Bad())
+			m_iSpectatorNumber = spectators;
 		break;
+	}
 
 	case DRC_CMD_BANNER:
 		// gEngfuncs.Con_DPrintf("GUI: Banner %s\n",reader.ReadString() ); // name of banner tga eg gfx/temp/7454562234563475.tga
@@ -692,8 +708,16 @@ void CHudSpectator::DirectorMessage(int iSize, void* pbuf)
 							break;*/
 
 	case DRC_CMD_STUFFTEXT:
-		FilteredClientCmd(reader.ReadString());
+	{
+		const char *text = reader.ReadString();
+		char command[2048];
+		if (!reader.Bad() && strlen(text) < sizeof(command))
+		{
+			strcpy(command, text);
+			FilteredClientCmd(command);
+		}
 		break;
+	}
 	default:	gEngfuncs.Con_DPrintf("CHudSpectator::DirectorMessage: unknown command %i.\n", cmd);
 	}
 }

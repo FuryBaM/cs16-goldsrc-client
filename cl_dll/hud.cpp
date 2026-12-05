@@ -308,10 +308,6 @@ void CHud :: Init( void )
 	CVAR_CREATE( "_cl_autowepswitch", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );
 	CVAR_CREATE( "_ah", "0", FCVAR_ARCHIVE | FCVAR_USERINFO );
 
-	// TODO remove hack later
-	CVAR_CREATE( "numericalmenu", "1", FCVAR_ARCHIVE );
-	CVAR_CREATE( "numericalmenu_clientonly", "1", FCVAR_ARCHIVE );
-	CVAR_CREATE( "checkscoreboard", "1", FCVAR_ARCHIVE );
 	cscl_currentmap = CVAR_CREATE( "cscl_currentmap", "", 0 );
 	cscl_mapprefix = CVAR_CREATE( "cscl_mapprefix", "", 0 );
 	cscl_currentmoney = CVAR_CREATE( "cscl_currentmoney", "0", 0 );
@@ -577,7 +573,10 @@ int CHud::MsgFunc_Logo(const char *pszName,  int iSize, void *pbuf)
 	BufferReader reader( pszName, pbuf, iSize );
 
 	// update Train data
-	m_iLogo = reader.ReadByte();
+	const int logo = reader.ReadByte();
+	if( reader.Bad() )
+		return 0;
+	m_iLogo = logo;
 
 	return 1;
 }
@@ -629,6 +628,8 @@ int CHud::MsgFunc_SetFOV(const char *pszName,  int iSize, void *pbuf)
 	BufferReader reader( pszName, pbuf, iSize );
 
 	int newfov = reader.ReadByte();
+	if( reader.Bad() )
+		return 0;
 	int def_fov = default_fov->value;
 
 	g_lastFOV = newfov;

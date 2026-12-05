@@ -397,12 +397,16 @@ void CVoiceStatus::UpdateServerState(bool force)
 void CVoiceStatus::HandleVoiceMaskMsg(int size, void *buffer)
 {
 	BufferReader reader(buffer, size);
+	if (!reader.CanRead(VOICE_MAX_PLAYERS_DW * 2 * sizeof(int32_t)))
+		return;
 	for (int word = 0; word < VOICE_MAX_PLAYERS_DW; ++word)
 	{
 		m_AudiblePlayers.SetDWord(word, (uint32)reader.ReadLong());
 		m_ServerBannedPlayers.SetDWord(word, (uint32)reader.ReadLong());
 	}
-	m_ServerModEnable = reader.ReadByte();
+	// Older servers send just the two sets of mask words.
+	if (reader.Remaining())
+		m_ServerModEnable = reader.ReadByte();
 }
 
 void CVoiceStatus::HandleReqStateMsg(int, void *)

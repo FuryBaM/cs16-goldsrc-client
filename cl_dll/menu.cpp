@@ -347,14 +347,16 @@ void CHudMenu::SelectMenuItem(int menu_item)
 // if this message is never received, then scores will simply be the combined totals of the players.
 int CHudMenu::MsgFunc_ShowMenu(const char* pszName, int iSize, void* pbuf)
 {
-	CS16VGUI_HideMenu();
-
-	char* temp = NULL;
 	BufferReader reader(pszName, pbuf, iSize);
+	const int validSlots = reader.ReadShort();
+	const int DisplayTime = reader.ReadChar();
+	const int NeedMore = reader.ReadByte();
+	const char *chunk = validSlots ? reader.ReadString() : "";
+	if (reader.Bad())
+		return 0;
 
-	m_bitsValidSlots = reader.ReadShort();
-	int DisplayTime = reader.ReadChar();
-	int NeedMore = reader.ReadByte();
+	CS16VGUI_HideMenu();
+	m_bitsValidSlots = validSlots;
 
 	if (DisplayTime > 0)
 		m_flShutoffTime = DisplayTime + gHUD.m_flTime;
@@ -365,11 +367,11 @@ int CHudMenu::MsgFunc_ShowMenu(const char* pszName, int iSize, void* pbuf)
 	{
 		if (!m_fWaitingForMore) // this is the start of a new menu
 		{
-			strncpy(g_szPrelocalisedMenuString, reader.ReadString(), MAX_MENU_STRING);
+			strncpy(g_szPrelocalisedMenuString, chunk, MAX_MENU_STRING - 1);
 		}
 		else
 		{  // append to the current menu string
-			strncat(g_szPrelocalisedMenuString, reader.ReadString(), MAX_MENU_STRING - strlen(g_szPrelocalisedMenuString));
+			strncat(g_szPrelocalisedMenuString, chunk, MAX_MENU_STRING - strlen(g_szPrelocalisedMenuString) - 1);
 		}
 		g_szPrelocalisedMenuString[MAX_MENU_STRING - 1] = 0;  // ensure null termination (strncat/strncpy does not)
 
@@ -379,6 +381,7 @@ int CHudMenu::MsgFunc_ShowMenu(const char* pszName, int iSize, void* pbuf)
 			g_szMenuString[MAX_MENU_STRING - 1] = '\0';
 
 			// Swap in characters
+			char* temp = NULL;
 			if (KB_ConvertString(g_szMenuString, &temp))
 			{
 				strncpy(g_szMenuString, temp, MAX_MENU_STRING);
@@ -407,9 +410,11 @@ int CHudMenu::MsgFunc_ShowMenu(const char* pszName, int iSize, void* pbuf)
 int CHudMenu::MsgFunc_VGUIMenu(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
-	const int menu = iSize > 0 ? reader.ReadByte() : -1;
-	if (iSize >= 3)
-		m_bitsValidSlots = reader.ReadShort();
+	const int menu = reader.ReadByte();
+	const int slots = reader.Remaining() > 0 ? reader.ReadShort() : m_bitsValidSlots;
+	if (reader.Bad())
+		return 0;
+	m_bitsValidSlots = slots;
 	if (CS16VGUI_ShowMenu(menu))
 	{
 		if (menu == 26 || menu == 27)
@@ -439,6 +444,9 @@ int CHudMenu::MsgFunc_BuyClose(const char*, int, void*)
 int CHudMenu::MsgFunc_AllowSpec(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
-	m_bAllowSpec = iSize > 0 ? reader.ReadByte() != 0 : true;
+	const bool allow = iSize > 0 ? reader.ReadByte() != 0 : true;
+	if (reader.Bad())
+		return 0;
+	m_bAllowSpec = allow;
 	return 1;
 }

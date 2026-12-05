@@ -599,24 +599,20 @@ void CHudScoreboard :: GetAllPlayersInfo( void )
 
 int CHudScoreboard :: MsgFunc_ScoreInfo( const char *pszName, int iSize, void *pbuf )
 {
-	m_iFlags |= HUD_DRAW;
-
 	BufferReader reader( pszName, pbuf, iSize );
 	short cl = reader.ReadByte();
 	short frags = reader.ReadShort();
 	short deaths = reader.ReadShort();
 	short playerclass = reader.ReadShort();
 	short teamnumber = reader.ReadShort();
+	if ( reader.Bad() || cl <= 0 || cl > MAX_PLAYERS )
+		return 0;
 
-	if ( cl > 0 && cl <= MAX_PLAYERS )
-	{
-		g_PlayerExtraInfo[cl].frags = frags;
-		g_PlayerExtraInfo[cl].deaths = deaths;
-		g_PlayerExtraInfo[cl].playerclass = playerclass;
-		g_PlayerExtraInfo[cl].teamnumber = teamnumber;
-
-		//gViewPort->UpdateOnPlayerInfo();
-	}
+	m_iFlags |= HUD_DRAW;
+	g_PlayerExtraInfo[cl].frags = frags;
+	g_PlayerExtraInfo[cl].deaths = deaths;
+	g_PlayerExtraInfo[cl].playerclass = playerclass;
+	g_PlayerExtraInfo[cl].teamnumber = teamnumber;
 
 	return 1;
 }
@@ -629,30 +625,23 @@ int CHudScoreboard :: MsgFunc_TeamInfo( const char *pszName, int iSize, void *pb
 {
 	BufferReader reader( pszName, pbuf, iSize );
 	short cl = reader.ReadByte();
-	int teamNumber = 0;
-
-	if ( cl > 0 && cl <= MAX_PLAYERS )
+	const char *name = reader.ReadString();
+	if ( reader.Bad() || cl <= 0 || cl > MAX_PLAYERS )
+		return 0;
+	int teamNumber = TEAM_UNASSIGNED;
+	if( !strcmp( name, "TERRORIST" ) )
+		teamNumber = TEAM_TERRORIST;
+	else if( !strcmp( name, "CT" ) )
+		teamNumber = TEAM_CT;
+	else if( !strcmp( name, "SPECTATOR" ) || !strcmp( name, "UNASSIGNED" ) )
 	{
-		// set the players team
-		char teamName[MAX_TEAM_NAME];
-		strncpy( teamName, reader.ReadString(), MAX_TEAM_NAME );
-		teamName[MAX_TEAM_NAME-1] = 0;
-
-		if( !strcmp( teamName, "TERRORIST") )
-			teamNumber = TEAM_TERRORIST;
-		else if( !strcmp( teamName, "CT") )
-			teamNumber = TEAM_CT;
-		else if( !strcmp( teamName, "SPECTATOR" ) || !strcmp( teamName, "UNASSIGNED" ) )
-		{
-			teamNumber = TEAM_SPECTATOR;
-			strncpy( teamName, "SPECTATOR", MAX_TEAM_NAME );
-		}
-		// just in case
-		else teamNumber = TEAM_UNASSIGNED;
-
-		strncpy( g_PlayerExtraInfo[cl].teamname, teamName, MAX_TEAM_NAME );
-		g_PlayerExtraInfo[cl].teamnumber = teamNumber;
+		teamNumber = TEAM_SPECTATOR;
+		name = "SPECTATOR";
 	}
+
+	strncpy( g_PlayerExtraInfo[cl].teamname, name, MAX_TEAM_NAME - 1 );
+	g_PlayerExtraInfo[cl].teamname[MAX_TEAM_NAME - 1] = '\0';
+	g_PlayerExtraInfo[cl].teamnumber = teamNumber;
 
 	// rebuild the list of teams
 
@@ -724,25 +713,20 @@ int CHudScoreboard :: MsgFunc_TeamInfo( const char *pszName, int iSize, void *pb
 int CHudScoreboard :: MsgFunc_TeamScore( const char *pszName, int iSize, void *pbuf )
 {
 	BufferReader reader( pszName, pbuf, iSize );
-	char *TeamName = reader.ReadString();
-	int i;
+	const char *teamName = reader.ReadString();
+	const int score = reader.ReadShort();
+	if ( reader.Bad() || !teamName[0] )
+		return 0;
 
-	// find the team matching the name
-	for ( i = 0; i < m_iNumTeams; i++ )
+	for ( int i = 1; i <= m_iNumTeams; ++i )
 	{
-		if ( !stricmp( TeamName, g_TeamInfo[i].name ) )
+		if ( !stricmp( teamName, g_TeamInfo[i].name ) )
+		{
+			g_TeamInfo[i].scores_overriden = TRUE;
+			g_TeamInfo[i].frags = score;
 			break;
+		}
 	}
-	if ( i > m_iNumTeams )
-	{
-		reader.Flush();
-		return 1;
-	}
-
-	// use this new score data instead of combined player scores
-	g_TeamInfo[i].scores_overriden = TRUE;
-	g_TeamInfo[i].frags = reader.ReadShort();
-	// g_TeamInfo[i].deaths = reader.ReadShort();
 	
 	return 1;
 }

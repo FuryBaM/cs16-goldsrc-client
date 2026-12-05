@@ -117,7 +117,10 @@ int CHudAmmoSecondary :: Draw(float flTime)
 int CHudAmmoSecondary :: MsgFunc_SecAmmoIcon( const char *pszName, int iSize, void *pbuf )
 {
 	BufferReader reader( pszName, pbuf, iSize );
-	m_HUD_ammoicon = gHUD.GetSpriteIndex( reader.ReadString() );
+	const char *name = reader.ReadString();
+	if( reader.Bad() )
+		return 0;
+	m_HUD_ammoicon = gHUD.GetSpriteIndex( name );
 
 	return 1;
 }
@@ -131,11 +134,12 @@ int CHudAmmoSecondary :: MsgFunc_SecAmmoVal( const char *pszName, int iSize, voi
 {
 	BufferReader reader( pszName, pbuf, iSize );
 
-	int index = reader.ReadByte();
-	if ( index < 0 || index >= MAX_SEC_AMMO_VALUES )
-		return 1;
+	const int index = reader.ReadByte();
+	const int amount = reader.ReadByte();
+	if ( reader.Bad() || index >= MAX_SEC_AMMO_VALUES )
+		return 0;
 
-	m_iAmmoAmounts[index] = reader.ReadByte();
+	m_iAmmoAmounts[index] = amount;
 	m_iFlags |= HUD_DRAW;
 
 	// check to see if there is anything left to draw

@@ -52,8 +52,10 @@ int CHudGeiger::MsgFunc_Geiger(const char *pszName,  int iSize, void *pbuf)
 	BufferReader reader(pszName, pbuf, iSize);
 
 	// update geiger data
-	m_iGeigerRange = reader.ReadByte();
-	m_iGeigerRange = m_iGeigerRange << 2;
+	const int range = reader.ReadByte();
+	if (reader.Bad())
+		return 0;
+	m_iGeigerRange = range << 2;
 	
 	m_iFlags |= HUD_ACTIVE;
 

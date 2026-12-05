@@ -119,7 +119,10 @@ int CHudTimer::Draw( float fTime )
 int CHudTimer::MsgFunc_RoundTime(const char *pszName, int iSize, void *pbuf)
 {
 	BufferReader reader( pszName, pbuf, iSize );
-	m_iTime = reader.ReadShort();
+	const int time = reader.ReadShort();
+	if( reader.Bad() )
+		return 0;
+	m_iTime = time;
 	m_fStartTime = gHUD.m_flTime;
 	m_iFlags = HUD_DRAW;
 	return 1;
@@ -205,7 +208,10 @@ int CHudProgressBar::MsgFunc_BarTime(const char *pszName, int iSize, void *pbuf)
 {
 	BufferReader reader( pszName, pbuf, iSize );
 
-	m_iDuration = reader.ReadShort();
+	const int duration = reader.ReadShort();
+	if( reader.Bad() )
+		return 0;
+	m_iDuration = duration;
 	m_fPercent = 0.0f;
 
 	m_fStartTime = gHUD.m_flTime;
@@ -218,8 +224,12 @@ int CHudProgressBar::MsgFunc_BarTime2(const char *pszName, int iSize, void *pbuf
 {
 	BufferReader reader( pszName, pbuf, iSize );
 
-	m_iDuration = reader.ReadShort();
-	m_fPercent = m_iDuration * (float)reader.ReadShort() / 100.0f;
+	const int duration = reader.ReadShort();
+	const int completed = reader.ReadShort();
+	if( reader.Bad() )
+		return 0;
+	m_iDuration = duration;
+	m_fPercent = duration * (float)completed / 100.0f;
 
 	m_fStartTime = gHUD.m_flTime;
 
@@ -230,23 +240,27 @@ int CHudProgressBar::MsgFunc_BarTime2(const char *pszName, int iSize, void *pbuf
 int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *pbuf)
 {
 	BufferReader reader( pszName, pbuf, iSize );
-	m_iDuration = 0.0f; // don't update our progress bar
-	m_iFlags = HUD_DRAW;
-
-	float fNewPercent;
-	int flag = reader.ReadByte();
+	const int flag = reader.ReadByte();
+	if( reader.Bad() )
+		return 0;
 	switch( flag )
 	{
 	case UPDATE_BOTPROGRESS:
 	case CREATE_BOTPROGRESS:
-		fNewPercent = (float)reader.ReadByte() / 100.0f;
+	{
+		const float fNewPercent = (float)reader.ReadByte() / 100.0f;
+		const char *header = reader.ReadString();
+		if( reader.Bad() )
+			return 0;
+		m_iDuration = 0; // Progress is updated by the server.
+		m_iFlags = HUD_DRAW;
 		// cs behavior:
 		// just don't decrease percent values
 		if( m_fPercent < fNewPercent )
 		{
 			m_fPercent = fNewPercent;
 		}
-		strncpy(m_szHeader, reader.ReadString(), sizeof(m_szHeader));
+		strncpy(m_szHeader, header, sizeof(m_szHeader));
 		m_szHeader[sizeof(m_szHeader)-1] = 0;
 
 		if (m_szHeader[0] == '#')
@@ -254,8 +268,10 @@ int CHudProgressBar::MsgFunc_BotProgress(const char *pszName, int iSize, void *p
 		else
 			m_szLocalizedHeader = m_szHeader;
 		break;
+	}
 	case REMOVE_BOTPROGRESS:
 	default:
+		m_iDuration = 0;
 		m_fPercent = 0.0f;
 		m_szHeader[0] = '\0';
 		m_iFlags = 0;

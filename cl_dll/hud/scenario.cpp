@@ -94,20 +94,32 @@ int CHudScenario::MsgFunc_Scenario(const char *pszName, int iSize, void *buf)
 	BufferReader reader( pszName, buf, iSize );
 
 	bool active = reader.ReadByte();
+	if( reader.Bad() )
+		return 0;
 	if( !active )
 	{
 		m_iFlags = 0;
 		return 1;
 	}
 
-	m_iFlags = HUD_DRAW;
-
 	const char *spriteName = reader.ReadString();
-	m_sprite.SetSpriteByName( spriteName );
+	const int flashAlpha = reader.ReadByte();
+	int flashRate = 0;
+	int nextFlash = 0;
+	// Steady scenario icons only carry a name and alpha.
+	if( reader.Remaining() > 0 )
+	{
+		flashRate = reader.ReadShort();
+		nextFlash = reader.ReadShort();
+	}
+	if( reader.Bad() )
+		return 0;
 
-	m_iFlashAlpha = reader.ReadByte();
-	m_fFlashRate = reader.ReadShort() * 0.01;
-	m_fNextFlash = reader.ReadShort() * 0.01 + gHUD.m_flTime;
+	m_sprite.SetSpriteByName( spriteName );
+	m_iFlags = HUD_DRAW;
+	m_iFlashAlpha = flashAlpha;
+	m_fFlashRate = flashRate * 0.01f;
+	m_fNextFlash = nextFlash * 0.01f + gHUD.m_flTime;
 
 	return 1;
 }

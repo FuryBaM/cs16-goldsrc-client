@@ -57,8 +57,10 @@ int CHudBattery::MsgFunc_Battery(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
 
-	m_iFlags |= HUD_DRAW;
 	int x = reader.ReadShort();
+	if (reader.Bad())
+		return 0;
+	m_iFlags |= HUD_DRAW;
 
 	if (x != m_iBat)
 	{
@@ -139,7 +141,10 @@ int CHudBattery::MsgFunc_ArmorType(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
 
-	m_enArmorType = (armortype_t)reader.ReadByte();
+	const int armor = reader.ReadByte();
+	if (reader.Bad() || armor > VestHelm)
+		return 0;
+	m_enArmorType = static_cast<armortype_t>(armor);
 
 	return 1;
 }

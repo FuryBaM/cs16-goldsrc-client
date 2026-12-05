@@ -2472,7 +2472,7 @@ int TeamFortressViewport::MsgFunc_ScoreInfo( const char *pszName, int iSize, voi
 int TeamFortressViewport::MsgFunc_TeamScore( const char *pszName, int iSize, void *pbuf )
 {
 	BufferReader reader(pszName, pbuf, iSize);
-	char *TeamName = reader.ReadString();
+	const char *TeamName = reader.ReadString();
 
 	// find the team matching the name
 	int i;

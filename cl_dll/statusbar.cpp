@@ -270,12 +270,12 @@ int CHudStatusBar::MsgFunc_StatusText(const char* pszName, int iSize, void* pbuf
 {
 	BufferReader reader(pszName, pbuf, iSize);
 
-	int line = reader.ReadByte();
+	const int line = reader.ReadByte();
+	const char *text = reader.ReadString();
+	if (reader.Bad() || line >= MAX_STATUSBAR_LINES)
+		return 0;
 
-	if (line < 0 || line >= MAX_STATUSBAR_LINES)
-		return 1;
-
-	strncpy(m_szStatusText[line], reader.ReadString(), MAX_STATUSTEXT_LENGTH);
+	strncpy(m_szStatusText[line], text, MAX_STATUSTEXT_LENGTH);
 	m_szStatusText[line][MAX_STATUSTEXT_LENGTH - 1] = 0;  // ensure it's null terminated ( strncpy() won't null terminate if read string too long)
 
 	m_iFlags |= HUD_DRAW;  // we have status text, so turn on the status bar
@@ -293,11 +293,12 @@ int CHudStatusBar::MsgFunc_StatusValue(const char* pszName, int iSize, void* pbu
 {
 	BufferReader reader(pszName, pbuf, iSize);
 
-	int index = reader.ReadByte();
-	if (index < 1 || index >= MAX_STATUSBAR_VALUES)
-		return 1; // index out of range
+	const int index = reader.ReadByte();
+	const int value = reader.ReadShort();
+	if (reader.Bad() || index < 1 || index >= MAX_STATUSBAR_VALUES)
+		return 0;
 
-	m_iStatusValues[index] = reader.ReadShort();
+	m_iStatusValues[index] = value;
 	m_iFlags |= HUD_DRAW;  // we have status text, so turn on the status bar
 
 	m_bReparseString = TRUE;
