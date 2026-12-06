@@ -14,6 +14,8 @@ engine, renderer, or UI APIs.
 > and works on multiplayer servers without crashes.**
 
 [Download the latest release](https://github.com/FuryBaM/cs16-goldsrc-client/releases/latest)
+· [GameBanana mirror](https://gamebanana.com/mods/695054)
+· [ModDB mirror](https://www.moddb.com/mods/cs-16-steam-goldsrc-client/downloads)
 · [Browse the source](https://github.com/FuryBaM/cs16-goldsrc-client)
 · [View the roadmap](ROADMAP.md)
 · [Report an issue](https://github.com/FuryBaM/cs16-goldsrc-client/issues)
