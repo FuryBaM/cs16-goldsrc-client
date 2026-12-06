@@ -113,6 +113,9 @@ foreach ($forbidden in @('xash.dll', 'mainui.dll', 'client_mobility.dll')) {
 if ($imports -notmatch '(?im)^\s*SDL2\.dll\s*$') {
     throw 'Expected SDL2.dll import was not found'
 }
+if ($imports -match '(?m)^\s+[0-9A-Fa-f]+\s+SDL_GL_GetCurrentContext\s*$') {
+    throw 'SDL_GL_GetCurrentContext is missing from Steam Legacy SDL2.dll and cannot be imported directly'
+}
 if ($imports -notmatch '(?im)^\s*vgui\.dll\s*$') {
     throw 'Expected Steam GoldSrc vgui.dll import was not found'
 }

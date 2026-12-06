@@ -41,6 +41,7 @@ enum
     MAX_MENU_ENTRIES = 16,
     MAX_DECORATIONS = 8,
     MAX_RESOURCE_LABELS = 8,
+    ENTRY_LABEL_PADDING = 6,
     // HudText effects are emitted character-by-character. Several active
     // server messages plus ShowMenu can exceed 128 entries in one frame.
     MAX_HUD_TEXT_DRAWS = 2048,
@@ -147,6 +148,7 @@ private:
 struct MenuEntry
 {
     char label[128];
+    char buyLabel[128];
     char fieldName[64];
     char previewPath[128];
     const char* command;
@@ -854,6 +856,7 @@ public:
 
         m_surface->PushMakeCurrent(m_vpanel, false);
         EnsureFonts();
+        UpdateBuyLayout();
 
         int left = 0, top = 0;
         GetMenuOrigin(left, top);
@@ -881,29 +884,30 @@ public:
                 continue;
             const int x0 = ScaleX(left + entry.x);
             const int y0 = ScaleY(top + entry.y);
-            const int x1 = ScaleX(left + entry.x + entry.wide);
+            const int x1 = ScaleX(left + EntryRight(entry));
             const int y1 = ScaleY(top + entry.y + entry.tall);
+            const char* label = IsBuySubmenu() ? entry.buyLabel : entry.label;
             if (i == m_hoveredEntry)
             {
                 m_surface->DrawSetColor(120, 65, 0, 165);
                 m_surface->DrawFilledRect(x0, y0, x1, y1);
-                DrawText(ScaleX(left + entry.x + 6),
+                DrawText(ScaleX(left + entry.x + ENTRY_LABEL_PADDING),
                     y0 + (y1 - y0 - m_surface->GetFontTall(m_font)) / 2,
-                    entry.label, m_font, 255, 220, 120, 255);
+                    label, m_font, 255, 220, 120, 255);
             }
             else if (i == m_selectedEntry)
             {
                 m_surface->DrawSetColor(120, 65, 0, 115);
                 m_surface->DrawFilledRect(x0, y0, x1, y1);
-                DrawText(ScaleX(left + entry.x + 6),
+                DrawText(ScaleX(left + entry.x + ENTRY_LABEL_PADDING),
                     y0 + (y1 - y0 - m_surface->GetFontTall(m_font)) / 2,
-                    entry.label, m_font, 255, 190, 70, 255);
+                    label, m_font, 255, 190, 70, 255);
             }
             else
             {
-                DrawText(ScaleX(left + entry.x + 6),
+                DrawText(ScaleX(left + entry.x + ENTRY_LABEL_PADDING),
                     y0 + (y1 - y0 - m_surface->GetFontTall(m_font)) / 2,
-                    entry.label, m_font, entry.enabled ? 255 : 140,
+                    label, m_font, entry.enabled ? 255 : 140,
                     entry.enabled ? 165 : 100, entry.enabled ? 35 : 30, 255);
             }
             m_surface->DrawSetColor(188, 112, 0,
@@ -1214,6 +1218,76 @@ private:
         return width;
     }
 
+    bool IsBuySubmenu() const
+    {
+        return m_currentMenu >= CS_MENU_BUY_PISTOL && m_currentMenu <= CS_MENU_BUY_EQUIPMENT;
+    }
+
+    int EntryRight(const MenuEntry& entry) const
+    {
+        return entry.x + entry.wide + m_buyListGrowth;
+    }
+
+    void UpdateBuyLayout()
+    {
+        if (!IsBuySubmenu() || !m_surface || m_font == vgui2::INVALID_FONT)
+            return;
+
+        int screenWide = 0, screenTall = 0;
+        m_surface->GetScreenSize(screenWide, screenTall);
+        if (screenWide <= 0 || screenWide == m_buyLayoutScreenWide)
+            return;
+        m_buyLayoutScreenWide = screenWide;
+        m_buyListGrowth = 0;
+
+        const int rightPadding = max(1, ScaleX(ENTRY_LABEL_PADDING));
+        if (m_infoPanelAvailable)
+        {
+            int neededGrowth = 0;
+            for (int i = 0; i < m_entryCount; ++i)
+            {
+                const MenuEntry& entry = m_entries[i];
+                if (!entry.visible)
+                    continue;
+
+                const int labelX = ScaleX(m_rootX + entry.x + ENTRY_LABEL_PADDING);
+                const int right = ScaleX(m_rootX + entry.x + entry.wide);
+                neededGrowth = max(neededGrowth,
+                    labelX + TextWidth(entry.label, m_font) + rightPadding - right);
+            }
+
+            // Keep the gap between columns and the preview 12 units inside the viewport edge.
+            constexpr int infoRightLimit = 608;
+            const int maxGrowth = max(0, infoRightLimit - m_rootX - m_infoX -
+                max(m_infoWide, m_infoBoxWide));
+            m_buyListGrowth = min(maxGrowth, (neededGrowth * 640 + screenWide - 1) / screenWide);
+        }
+
+        constexpr char ellipsis[] = "...";
+        for (int i = 0; i < m_entryCount; ++i)
+        {
+            MenuEntry& entry = m_entries[i];
+            if (!entry.visible)
+                continue;
+
+            CopyText(entry.buyLabel, sizeof(entry.buyLabel), entry.label);
+            const int available = ScaleX(m_rootX + EntryRight(entry)) -
+                ScaleX(m_rootX + entry.x + ENTRY_LABEL_PADDING) - rightPadding;
+            if (TextWidth(entry.buyLabel, m_font) <= available)
+                continue;
+
+            int length = min((int)strlen(entry.label), (int)(sizeof(entry.buyLabel) - sizeof(ellipsis)));
+            for (; length >= 0; --length)
+            {
+                memcpy(entry.buyLabel + length, ellipsis, sizeof(ellipsis));
+                if (TextWidth(entry.buyLabel, m_font) <= available)
+                    break;
+            }
+            if (length < 0)
+                entry.buyLabel[0] = '\0';
+        }
+    }
+
     void DrawText(int x, int y, const char* text, vgui2::HFont font,
         int r, int g, int b, int a)
     {
@@ -1229,11 +1303,11 @@ private:
         m_surface->DrawPrintText(wide, length);
     }
 
-    void DrawWrappedText(int x, int y, int width, int height, const char* text,
-        int r, int g, int b, int a)
+    int DrawWrappedText(int x, int y, int width, int height, const char* text,
+        int r, int g, int b, int a, bool breakLongWords = false)
     {
         if (!text || !text[0] || width <= 0 || height <= 0)
-            return;
+            return y;
 
         const vgui2::HFont font = m_infoFont != vgui2::INVALID_FONT
             ? m_infoFont : m_font;
@@ -1270,6 +1344,11 @@ private:
             word[wordLength] = '\0';
             if (!wordLength)
                 continue;
+            while (breakLongWords && wordLength > 1 && TextWidth(word, font) > width)
+            {
+                word[--wordLength] = '\0';
+                --cursor;
+            }
 
             char candidate[256];
             if (lineLength)
@@ -1291,7 +1370,11 @@ private:
             }
         }
         if (lineLength > 0 && y + lineTall <= height)
+        {
             DrawText(x, y, line, font, r, g, b, a);
+            y += lineTall;
+        }
+        return y;
     }
 
     void ExecuteEntryUnderCursor()
@@ -1307,8 +1390,9 @@ private:
             Execute(index);
     }
 
-    int EntryIndexAt(int x, int y) const
+    int EntryIndexAt(int x, int y)
     {
+        UpdateBuyLayout();
         int left = 0, top = 0;
         GetMenuOrigin(left, top);
         for (int i = 0; i < m_entryCount; ++i)
@@ -1316,7 +1400,7 @@ private:
             const MenuEntry& entry = m_entries[i];
             if (entry.visible && entry.enabled &&
                 x >= ScaleX(left + entry.x) &&
-                x < ScaleX(left + entry.x + entry.wide) &&
+                x < ScaleX(left + EntryRight(entry)) &&
                 y >= ScaleY(top + entry.y) &&
                 y < ScaleY(top + entry.y + entry.tall))
                 return i;
@@ -1428,6 +1512,7 @@ private:
         m_mapInfoAvailable = false;
         m_infoX = m_infoY = m_infoWide = m_infoTall = 0;
         m_infoBoxWide = m_infoBoxTall = m_infoTextGap = 0;
+        m_buyLayoutScreenWide = m_buyListGrowth = 0;
         m_mapInfoX = m_mapInfoY = m_mapInfoWide = m_mapInfoTall = 0;
         m_mapDescription[0] = '\0';
         m_loadedPreviewEntry = -1;
@@ -1441,6 +1526,7 @@ private:
             return;
         MenuEntry& entry = m_entries[m_entryCount++];
         CopyText(entry.label, sizeof(entry.label), label);
+        entry.buyLabel[0] = '\0';
         entry.fieldName[0] = '\0';
         entry.previewPath[0] = '\0';
         entry.command = command;
@@ -2005,9 +2091,10 @@ private:
             return;
         LoadPreview(entryIndex);
 
-        const int boxX0 = ScaleX(left + m_infoX);
+        const int infoX = left + m_infoX + m_buyListGrowth;
+        const int boxX0 = ScaleX(infoX);
         const int boxY0 = ScaleY(top + m_infoY);
-        const int boxX1 = ScaleX(left + m_infoX + m_infoBoxWide);
+        const int boxX1 = ScaleX(infoX + m_infoBoxWide);
         const int boxY1 = ScaleY(top + m_infoY + m_infoBoxTall);
         m_surface->DrawSetColor(188, 112, 0, 150);
         m_surface->DrawOutlinedRect(boxX0, boxY0, boxX1, boxY1);
@@ -2048,9 +2135,15 @@ private:
                 imageX + drawWide, imageY + drawTall);
         }
 
-        const int textX = ScaleX(left + m_infoX);
-        const int textY = ScaleY(top + m_infoY + m_infoBoxTall + m_infoTextGap);
+        const int textX = ScaleX(infoX);
+        int textY = ScaleY(top + m_infoY + m_infoBoxTall + m_infoTextGap);
         const int textBottom = ScaleY(top + m_infoY + m_infoTall);
+        const MenuEntry& entry = m_entries[entryIndex];
+        if (IsBuySubmenu() && strcmp(entry.label, entry.buyLabel))
+        {
+            textY = DrawWrappedText(textX, textY, ScaleX(m_infoWide), textBottom,
+                entry.label, 255, 190, 70, 255, true) + ScaleY(4);
+        }
         if (m_currentMenu >= CS_MENU_BUY_PISTOL &&
             m_currentMenu <= CS_MENU_BUY_MACHINEGUN)
         {
@@ -2066,7 +2159,7 @@ private:
                 if (value) *value++ = '\0';
                 DrawText(textX, y, line, m_infoFont, 230, 180, 90, 255);
                 if (value)
-                    DrawText(ScaleX(left + m_infoX + 140), y, value,
+                    DrawText(ScaleX(infoX + 140), y, value,
                         m_infoFont, 230, 180, 90, 255);
                 y += lineTall;
                 line = next;
@@ -2149,6 +2242,7 @@ private:
     bool m_mapInfoAvailable;
     int m_infoX, m_infoY, m_infoWide, m_infoTall;
     int m_infoBoxWide, m_infoBoxTall, m_infoTextGap;
+    int m_buyLayoutScreenWide, m_buyListGrowth;
     int m_mapInfoX, m_mapInfoY, m_mapInfoWide, m_mapInfoTall;
     int m_previewTexture;
     int m_loadedPreviewEntry;

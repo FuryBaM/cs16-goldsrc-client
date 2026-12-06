@@ -266,7 +266,7 @@
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableUAC>false</EnableUAC>
-      <AdditionalDependencies>wsock32.lib;$(SolutionDir)lib\public\SDL2.lib;$(SolutionDir)utils\vgui\lib\win32_vc16\vgui.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>wsock32.lib;opengl32.lib;$(SolutionDir)lib\public\SDL2.lib;$(SolutionDir)utils\vgui\lib\win32_vc16\vgui.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -292,7 +292,7 @@
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableUAC>false</EnableUAC>
-      <AdditionalDependencies>wsock32.lib;$(SolutionDir)lib\public\SDL2.lib;$(SolutionDir)utils\vgui\lib\win32_vc16\vgui.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>wsock32.lib;opengl32.lib;$(SolutionDir)lib\public\SDL2.lib;$(SolutionDir)utils\vgui\lib\win32_vc16\vgui.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -57,6 +57,7 @@ struct ScoreColumn
 
 static ScoreColumn g_colName, g_colAttrib, g_colHp, g_colMoney;
 static ScoreColumn g_colKills, g_colDeaths, g_colPing;
+static int g_scoreHeadingEnd, g_teamHeadingEnd;
 
 // Widest of a header and the values below it, so neither can spill over.
 inline int ColumnWidth( const char *header, const char *widestValue )
@@ -88,6 +89,9 @@ static void ComputeScoreColumns( void )
 
 	g_colName.start = xstart + 15;
 	g_colName.end = max( g_colName.start, edge );
+	// The scoreboard title and team rows can use columns that are empty there.
+	g_scoreHeadingEnd = max( g_colName.start, g_colHp.start - gap );
+	g_teamHeadingEnd = max( g_colName.start, g_colKills.start - gap );
 }
 
 inline int NAME_POS_START()		{ return g_colName.start; }
@@ -282,7 +286,7 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 	else
 		strncpy( ServerName, gHUD.m_Teamplay ? "TEAMS" : "PLAYERS", 80 );
 
-	DrawUtils::DrawHudString( NAME_POS_START(), ypos, NAME_POS_END(), ServerName, 255, 140, 0 );
+	DrawUtils::DrawHudString( NAME_POS_START(), ypos, g_scoreHeadingEnd, ServerName, 255, 140, 0 );
 	DrawUtils::DrawHudStringReverse( HP_POS_END(), ypos, HP_POS_START(), "HP", 255, 140, 0 );
 	DrawUtils::DrawHudString( MONEY_POS_START(), ypos, MONEY_POS_END(), "MONEY", 255, 140, 0 );
 	DrawUtils::DrawHudStringReverse( KILLS_POS_END(), ypos, KILLS_POS_START(), "KILLS", 255, 140, 0 );
@@ -427,7 +431,7 @@ int CHudScoreboard :: DrawTeams( int ypos, int rowHeight, int textHeight, int he
 			break;
 		}
 
-		DrawUtils::DrawHudString( NAME_POS_START(), textY, NAME_POS_END(), teamName, r, g, b );
+		DrawUtils::DrawHudString( NAME_POS_START(), textY, g_teamHeadingEnd, teamName, r, g, b );
 		DrawUtils::DrawHudNumberString( PING_POS_END(), textY, PING_POS_START(), team_info->sumping / team_info->players, r, g, b );
 
 		team_info->already_drawn = TRUE;  // set the already_drawn to be TRUE, so this team won't get drawn again

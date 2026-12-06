@@ -41,6 +41,9 @@
 #include "pm_defs.h"
 
 #include "com_weapons.h"
+#if defined(_WIN32)
+#include <windows.h>
+#endif
 #include <SDL2/SDL_opengl.h>
 #include <SDL2/SDL_video.h>
 
@@ -87,7 +90,12 @@ public:
 		if (!hardware)
 			return;
 
+#if defined(_WIN32)
+		// Steam Legacy's SDL2 predates SDL_GL_GetCurrentContext.
+		const SDL_GLContext context = wglGetCurrentContext();
+#else
 		const SDL_GLContext context = SDL_GL_GetCurrentContext();
+#endif
 		if (!context)
 			return;
 

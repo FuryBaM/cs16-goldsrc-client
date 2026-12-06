@@ -20,10 +20,21 @@ jobs:
     uses: ./.github/workflows/build-goldsrc.yml
 
   smoke:
-    name: Full Steam GoldSrc smoke test
+    name: Steam GoldSrc (${{ matrix.resolution }} ${{ matrix.mode }})
     needs: build
     runs-on: [self-hosted, Windows, X64, steam-goldsrc]
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - resolution: 640x480
+            mode: fullscreen
+          - resolution: 800x600
+            mode: windowed
+          - resolution: 1280x720
+            mode: windowed
 
     steps:
       - name: Checkout
@@ -41,10 +52,13 @@ jobs:
         shell: powershell
         env:
           STEAM_GAME_DIR: ${{ inputs.steam_game_dir }}
+          STEAM_SMOKE_RESOLUTION: ${{ matrix.resolution }}
+          STEAM_SMOKE_MODE: ${{ matrix.mode }}
         run: |
           $steamGameDir = $env:STEAM_GAME_DIR
           if ([string]::IsNullOrWhiteSpace($steamGameDir)) {
             $steamGameDir = Join-Path ${env:ProgramFiles(x86)} 'Steam\steamapps\common\Half-Life'
           }
-          .\scripts\smoke-steam.ps1 -SteamGameDir $steamGameDir -ClientDll .\build\Release\client.dll
+          .\scripts\smoke-steam.ps1 -SteamGameDir $steamGameDir -ClientDll .\build\Release\client.dll `
+            -Resolution $env:STEAM_SMOKE_RESOLUTION -Fullscreen:($env:STEAM_SMOKE_MODE -eq 'fullscreen')
           exit 0

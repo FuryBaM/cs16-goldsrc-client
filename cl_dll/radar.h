@@ -33,10 +33,10 @@ private:
     cvar_t* cl_radar_show_location;
 
     void DrawPlayerLocation(int y);
-    bool DrawOverviewRadar(float flTime, int teamNumber);
+    bool DrawOverviewRadar(float flTime, int teamNumber, int& rightEdge);
     bool OverviewToPanel(const Vector& world, int x, int y, int wide,
         int tall, int& screenX, int& screenY) const;
-    void DrawTopRoster();
+    void DrawTopRoster(int radarRightEdge);
     void DrawGuide();
     void DrawRadarDot(int x, int y, int r, int g, int b, int a);
     void DrawCross(int x, int y, int r, int g, int b, int a);

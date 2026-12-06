@@ -212,11 +212,9 @@ int CHudStatusBar::Draw(float fTime)
 		m_bReparseString = FALSE;
 	}
 
-	if (g_iUser1 > 0)
-	{
-		// this is a spectator, so don't draw any statusbars
+	// The text drawn here can cross the scoreboard's player rows.
+	if (g_iUser1 > 0 || gHUD.m_Scoreboard.ShouldDrawScoreboard())
 		return 1;
-	}
 
 	int Y_START = ScreenHeight - YRES(32 + 4);
 
