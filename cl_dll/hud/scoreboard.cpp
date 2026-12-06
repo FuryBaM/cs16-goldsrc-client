@@ -161,6 +161,7 @@ void CHudScoreboard :: InitHUDData( void )
 	m_fLastKillTime = 0;
 	m_iPlayerNum = 0;
 	m_iNumTeams = 0;
+	m_flShowscoresStart = gHUD.m_flTime;
 	memset( g_TeamInfo, 0, sizeof g_TeamInfo );
 
 	for ( int i = 1; i <= MAX_PLAYERS; i++ )
@@ -236,7 +237,6 @@ int CHudScoreboard :: Draw( float flTime )
 int CHudScoreboard :: DrawScoreboard( float fTime )
 {
 	GetAllPlayersInfo();
-	char ServerName[90];
 	int playerCount = 0;
 	for ( int i = 1; i < MAX_PLAYERS; ++i )
 		playerCount += g_PlayerInfoList[i].name && g_PlayerInfoList[i].name[0];
@@ -281,12 +281,21 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 		min( 2 * spacing.rowHeight, spacing.headerHeight - 2 ) );
 	const int ypos = ystart + max( 5, ( separatorOffset - textHeight ) / 2 );
 
+	const char *heading = gHUD.m_Teamplay ? "TEAMS" : "PLAYERS";
 	if( gHUD.m_szServerName[0] )
-		snprintf( ServerName, 80, "%s SERVER: %s", (char*)(gHUD.m_Teamplay ? "TEAMS" : "PLAYERS"), gHUD.m_szServerName );
+	{
+		char serverHeading[sizeof( "PLAYERS SERVER: " ) + sizeof( gHUD.m_szServerName ) - 1];
+		snprintf( serverHeading, sizeof( serverHeading ), "%s SERVER: %s", heading, gHUD.m_szServerName );
+		if( fTime < m_flShowscoresStart )
+			m_flShowscoresStart = fTime;
+		const float heldTime = m_bShowscoresHeld && !m_bForceDraw ? fTime - m_flShowscoresStart : 0.0f;
+		const size_t prefixLength = strlen( heading ) + sizeof( " SERVER: " ) - 1;
+		DrawUtils::DrawHudStringMarquee( NAME_POS_START(), ypos, g_scoreHeadingEnd, serverHeading,
+			prefixLength, heldTime, 255, 140, 0 );
+	}
 	else
-		strncpy( ServerName, gHUD.m_Teamplay ? "TEAMS" : "PLAYERS", 80 );
+		DrawUtils::DrawHudString( NAME_POS_START(), ypos, g_scoreHeadingEnd, heading, 255, 140, 0 );
 
-	DrawUtils::DrawHudString( NAME_POS_START(), ypos, g_scoreHeadingEnd, ServerName, 255, 140, 0 );
 	DrawUtils::DrawHudStringReverse( HP_POS_END(), ypos, HP_POS_START(), "HP", 255, 140, 0 );
 	DrawUtils::DrawHudString( MONEY_POS_START(), ypos, MONEY_POS_END(), "MONEY", 255, 140, 0 );
 	DrawUtils::DrawHudStringReverse( KILLS_POS_END(), ypos, KILLS_POS_START(), "KILLS", 255, 140, 0 );
@@ -752,6 +761,8 @@ void CHudScoreboard :: DeathMsg( int killer, int victim )
 
 void CHudScoreboard :: UserCmd_ShowScores( void )
 {
+	if( !m_bShowscoresHeld )
+		m_flShowscoresStart = gHUD.m_flTime;
 	m_bForceDraw = false;
 	m_bShowscoresHeld = true;
 }

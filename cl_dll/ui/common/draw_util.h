@@ -73,6 +73,9 @@ public:
 	static int DrawHudString(int x, int y, int iMaxX, const char *szString,
 						 int r, int g, int b, float scale = 0.0f, bool drawing = false );
 
+	static int DrawHudStringMarquee( int x, int y, int iMaxX, const char *szString,
+		size_t prefixLength, float elapsed, int r, int g, int b );
+
 	static int DrawHudStringReverse( int xpos, int ypos, int iMinX, const char *szString,
 								 int r, int g, int b, float scale = 0.0f, bool drawing = false );
 

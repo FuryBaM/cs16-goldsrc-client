@@ -4,6 +4,7 @@
 #include "triangleapi.h"
 #include "draw_util.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -179,37 +180,116 @@ static const char* StripTextEscapes(const char* legacy, char* destination,
 }
 
 
+static int CleanSchemeStringWidth(const char* text)
+{
+    int wide = 0, tall = 0;
+    return CS16VGUI2_GetHudStringSize(text, &wide, &tall) ? wide : -1;
+}
+
 static int SchemeStringWidth(const char* legacy)
 {
     char clean[4096];
     int r = 0, g = 0, b = 0;
     StripTextEscapes(legacy, clean, sizeof(clean), r, g, b);
+    return CleanSchemeStringWidth(clean);
+}
 
-    int wide = 0, tall = 0;
-    return CS16VGUI2_GetHudStringSize(clean, &wide, &tall) ? wide : -1;
+static constexpr char HudEllipsis[] = "...";
+
+struct HudMarquee
+{
+    size_t prefixLength;
+    float elapsed;
+};
+
+static const char* NextMarqueeCharacter(const char* text, bool hasEscapes)
+{
+    if (hasEscapes)
+    {
+        while (const int escape = TextEscapeLength(text))
+            text += escape;
+    }
+    return *text && *text != '\n' ? text + 1 : nullptr;
+}
+
+static int ScrollHudString(char* text, int available, int fullWidth, const HudMarquee& marquee,
+    int (*measure)(const char*), bool hasEscapes)
+{
+    constexpr float startDelay = 1.0f;
+    constexpr float stepTime = 0.2f;
+    constexpr float endDelay = 1.0f;
+    if (marquee.elapsed < startDelay || marquee.prefixLength >= strlen(text))
+        return fullWidth;
+
+    char candidate[4096];
+    memcpy(candidate, text, marquee.prefixLength);
+    const char* name = text + marquee.prefixLength;
+    const char* suffix = name;
+    int lastStep = 0;
+    int width = 0;
+    // Stop at the first suffix that fits, so the end of the name gets a full pause.
+    do
+    {
+        suffix = NextMarqueeCharacter(suffix, hasEscapes);
+        if (!suffix)
+            return fullWidth;
+        strcpy(candidate + marquee.prefixLength, suffix);
+        width = measure(candidate);
+        if (width < 0)
+            return fullWidth;
+        ++lastStep;
+    } while (width > available);
+
+    const float cycle = startDelay + (lastStep - 1) * stepTime + endDelay;
+    const float phase = std::fmod(marquee.elapsed, cycle);
+    if (phase < startDelay)
+        return fullWidth;
+
+    const int step = min(lastStep, 1 + static_cast<int>((phase - startDelay) / stepTime));
+    if (step < lastStep)
+    {
+        suffix = name;
+        for (int i = 0; i < step; ++i)
+            suffix = NextMarqueeCharacter(suffix, hasEscapes);
+    }
+    memmove(text + marquee.prefixLength, suffix, strlen(suffix) + 1);
+    return step == lastStep ? width : measure(text);
 }
 
 // Draws through the scheme font, trimming the tail when the caller gave a right
 // edge. Returns -1 when VGUI2 cannot draw, so the caller can fall back.
 static int DrawSchemeString(int x, int y, int maxX, const char* legacy,
-    int r, int g, int b)
+    int r, int g, int b, const HudMarquee* marquee = nullptr)
 {
     char clean[4096];
     StripTextEscapes(legacy, clean, sizeof(clean), r, g, b);
 
-    int wide = 0, tall = 0;
-    if (!CS16VGUI2_GetHudStringSize(clean, &wide, &tall))
+    int wide = CleanSchemeStringWidth(clean);
+    if (wide < 0)
         return -1;
 
-    if (maxX > 0)
+    if (marquee && maxX > 0 && x + wide > maxX)
     {
-        size_t length = strlen(clean);
-        while (length && x + wide > maxX)
+        wide = ScrollHudString(clean, maxX - x, wide, *marquee, CleanSchemeStringWidth, false);
+        if (wide < 0)
+            return -1;
+    }
+
+    if (maxX > 0 && x + wide > maxX)
+    {
+        const char* suffix = marquee ? HudEllipsis : "";
+        const size_t suffixSize = marquee ? sizeof(HudEllipsis) : 1;
+        size_t length = min(strlen(clean), sizeof(clean) - suffixSize + 1);
+        while (length > 0 && x + wide > maxX)
         {
-            clean[--length] = 0;
-            if (!CS16VGUI2_GetHudStringSize(clean, &wide, &tall))
+            --length;
+            memcpy(clean + length, suffix, suffixSize);
+            wide = CleanSchemeStringWidth(clean);
+            if (wide < 0)
                 return -1;
         }
+        if (x + wide > maxX)
+            return x;
     }
 
     if (!clean[0])
@@ -243,7 +323,7 @@ static int LegacyStringWidth(const char* legacy)
 // rather than through TextMessageDrawChar, which would divert them to the
 // VGUI2 font even when the HUD font can render them.
 static int DrawLegacyString(int x, int y, int maxX, const char* legacy,
-    int r, int g, int b)
+    int& r, int& g, int& b)
 {
     for (const char* p = legacy; *p && *p != '\n';)
     {
@@ -303,20 +383,49 @@ int DrawUtils::HudStringLen(const char* szIt, float /*scale*/)
     return LegacyStringWidth(s);
 }
 
-int DrawUtils::DrawHudString(int x, int y, int iMaxX, const char* szString,
-    int r, int g, int b, float /*scale*/, bool /*drawing*/)
+static int DrawHudStringWithOverflow(int x, int y, int maxX, const char* text,
+    int r, int g, int b, const HudMarquee* marquee)
 {
     char converted[4096];
-    const char* s = CS16_LegacyHudText(szString, converted, sizeof(converted));
+    const char* s = CS16_LegacyHudText(text, converted, sizeof(converted));
 
     if (UseSchemeHudFont(s))
     {
-        const int end = DrawSchemeString(x, y, iMaxX, s, r, g, b);
+        const int end = DrawSchemeString(x, y, maxX, s, r, g, b, marquee);
         if (end >= 0)
             return end;
     }
 
-    return DrawLegacyString(x, y, iMaxX, s, r, g, b);
+    if (marquee && maxX > 0)
+    {
+        int wide = LegacyStringWidth(s);
+        if (x + wide > maxX)
+            wide = ScrollHudString(converted, maxX - x, wide, *marquee, LegacyStringWidth, true);
+        if (x + wide > maxX)
+        {
+            const int textEnd = maxX - LegacyStringWidth(HudEllipsis);
+            if (textEnd < x)
+                return x;
+            if (textEnd > x)
+                x = DrawLegacyString(x, y, textEnd, s, r, g, b);
+            s = HudEllipsis;
+        }
+    }
+
+    return DrawLegacyString(x, y, maxX, s, r, g, b);
+}
+
+int DrawUtils::DrawHudString(int x, int y, int iMaxX, const char* szString,
+    int r, int g, int b, float /*scale*/, bool /*drawing*/)
+{
+    return DrawHudStringWithOverflow(x, y, iMaxX, szString, r, g, b, nullptr);
+}
+
+int DrawUtils::DrawHudStringMarquee(int x, int y, int iMaxX, const char* szString,
+    size_t prefixLength, float elapsed, int r, int g, int b)
+{
+    const HudMarquee marquee = { prefixLength, elapsed };
+    return DrawHudStringWithOverflow(x, y, iMaxX, szString, r, g, b, &marquee);
 }
 
 int DrawUtils::DrawHudStringReverse(int xpos, int ypos, int iMinX, const char* szString,

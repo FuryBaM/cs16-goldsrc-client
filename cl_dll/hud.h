@@ -385,6 +385,7 @@ private:
 	int UpdateTeamScores();
 	int DrawTeams( int y, int rowHeight, int textHeight, int headingHeight, int sectionGap );
 	int DrawPlayers( int y, int rowHeight, int textHeight, int nameOffset = 0, const char *team = NULL );
+	float m_flShowscoresStart;
 	int m_iLastKilledBy;
 	int m_fLastKillTime;
 	RGBA m_colors;
