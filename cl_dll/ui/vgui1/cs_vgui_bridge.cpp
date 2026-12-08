@@ -52,6 +52,15 @@ double SettingsTime()
     return gEngfuncs.GetAbsoluteTime ? gEngfuncs.GetAbsoluteTime() : gEngfuncs.GetClientTime();
 }
 
+bool CloseSettingsFromKey()
+{
+    if (!CS16VGUI2_IsSettingsVisible())
+        return false;
+    g_settingsCloseTime = SettingsTime();
+    CS16VGUI2_HideMenu();
+    return true;
+}
+
 bool CS16VGUI_IsEnabledByCvar()
 {
     cvar_t* enabled = gEngfuncs.pfnGetCvarPointer
@@ -1192,11 +1201,7 @@ extern "C" int CS16VGUI_IsMenuVisible(void)
 extern "C" int CS16VGUI_CloseSettingsByBinding(const char* key)
 {
     const char* bound = gEngfuncs.Key_LookupBinding ? gEngfuncs.Key_LookupBinding("cs_settings") : nullptr;
-    if (!bound || _stricmp(bound, key) || !CS16VGUI2_IsSettingsVisible())
-        return 0;
-    g_settingsCloseTime = SettingsTime();
-    CS16VGUI2_HideMenu();
-    return 1;
+    return bound && !_stricmp(bound, key) && CloseSettingsFromKey();
 }
 
 extern "C" int CS16VGUI_GetCurrentMenu(void)
@@ -1233,6 +1238,10 @@ extern "C" void CS16VGUI_DisableForSession(void)
 
 extern "C" int CS16VGUI_KeyInput(int down, int keynum, const char* currentBinding)
 {
+    // A focused popup can prevent the engine from executing this binding again.
+    if (down && currentBinding && !_stricmp(currentBinding, "cs_settings") && CloseSettingsFromKey())
+        return 1;
+
     if ((CS16VGUI2_IsSettingsVisible() ||
         (!g_vguiDisabledForSession && CS16VGUI_IsEnabledByCvar())) &&
         CS16VGUI2_KeyInput(down, keynum, currentBinding))

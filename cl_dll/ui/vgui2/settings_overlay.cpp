@@ -16,6 +16,7 @@ constexpr GuiColor Ink{236, 234, 228, 255};
 constexpr GuiColor Muted{166, 167, 163, 255};
 constexpr GuiColor Accent{250, 184, 88, 255};
 constexpr GuiColor Line{69, 71, 69, 255};
+constexpr GuiColor ErrorInk{255, 135, 117, 255};
 
 struct Box
 {
@@ -27,6 +28,7 @@ constexpr Box Panel{24, 22, 592, 436};
 constexpr Box Close{566, 39, 26, 24};
 constexpr Box CrosshairTab{48, 79, 112, 27}, AudioTab{168, 79, 86, 27};
 constexpr Box HRTFToggle{482, 124, 110, 30};
+constexpr Box HRTFRetry{482, 203, 110, 30};
 constexpr Box StylePrev{145, 120, 23, 23}, StyleNext{303, 120, 23, 23};
 constexpr Box OutlinePrev{145, 296, 23, 23}, OutlineNext{303, 296, 23, 23};
 constexpr Box Dot{48, 341, 75, 26}, Tee{132, 341, 88, 26}, Recoil{229, 341, 97, 26};
@@ -137,11 +139,16 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
     if (m_tab == Tab::Audio)
     {
         const bool enabled = CS16HRTF_Enabled();
+        const bool canRetry = CS16HRTF_CanRetry();
         c.Text(48, 127, "Headphone HRTF", Ink, true);
         c.Button(HRTFToggle, enabled ? "On" : "Off", enabled);
-        c.Text(48, 163, "Spatial audio for your footsteps and client weapon sounds.", Muted);
+        c.Text(48, 163, "Spatial audio for predicted footsteps and client weapon sounds.", Muted);
         c.Rect({48, 191, 544, 1}, Line);
-        c.Text(48, 209, CS16HRTF_Status(), Muted);
+        c.Text(48, 209, CS16HRTF_Status(), canRetry ? ErrorInk : enabled ? Accent : Muted);
+        if (canRetry)
+            c.Button(HRTFRetry, "Retry audio");
+        c.Text(48, 245, canRetry || !enabled ? "Using standard GoldSrc audio." :
+            "Other sounds still use standard GoldSrc audio.", Muted);
         surface->DrawFlushText();
         return;
     }
@@ -193,7 +200,7 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
     c.Button(Reset, "Restore classic");
     const char* status = *m_status ? m_status : CS16Crosshair_Active() ? "" : "Edit or paste a code to enable a custom crosshair.";
     if (*status)
-        c.Text(48, 432, status, m_error ? GuiColor{255, 135, 117, 255} : Muted);
+        c.Text(48, 432, status, m_error ? ErrorInk : Muted);
     surface->DrawFlushText();
 }
 
@@ -214,6 +221,8 @@ bool CCS16SettingsOverlay::Press(int px, int py, int width, int height)
     {
         if (HRTFToggle.Has(x, y))
             CS16HRTF_SetEnabled(!CS16HRTF_Enabled());
+        else if (HRTFRetry.Has(x, y))
+            CS16HRTF_Retry();
         return false;
     }
     if (PasteCode.Has(x, y))

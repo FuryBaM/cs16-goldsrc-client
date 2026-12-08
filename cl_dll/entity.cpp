@@ -12,6 +12,7 @@
 #include <memory.h>
 
 #include "hud.h"
+#include "spatial_audio.h"
 #include "pm_defs.h"
 #include "pmtrace.h"
 #include "pm_shared.h"
@@ -338,16 +339,20 @@ void CL_DLLEXPORT HUD_StudioEvent(const struct mstudioevent_s* event, const stru
 		break;
 		// Client side sound
 	case 5004:
+	{
+		char sample[sizeof(event->options) + 1] = {};
+		memcpy(sample, event->options, sizeof(event->options));
 		if (entity == gEngfuncs.GetLocalPlayer() ||
 			entity == gEngfuncs.GetViewModel())
 		{
-			gEngfuncs.pfnPlaySoundByName((char*)event->options, 1.0);
+			gEngfuncs.pfnPlaySoundByName(sample, 1.0f);
 		}
-		else
+		else if (!CS16HRTF_StudioStep(entity->origin, sample))
 		{
-			gEngfuncs.pfnPlaySoundByNameAtLocation((char*)event->options, 1.0, (float*)&entity->attachment[0]);
+			gEngfuncs.pfnPlaySoundByNameAtLocation(sample, 1.0f, (float*)&entity->attachment[0]);
 		}
 		break;
+	}
 	default:
 		break;
 	}

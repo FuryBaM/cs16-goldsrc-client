@@ -41,6 +41,7 @@
 #include "pm_shared.h"
 #include "com_weapons.h"
 #include "draw_util.h"
+#include "spatial_audio.h"
 
 extern float g_flRoundTime;
 
@@ -209,8 +210,9 @@ char EV_HLDM_PlayTextureSound( int idx, pmtrace_t *ptr, const Vector &vecSrc, co
 	}
 	}
 
-	// play material hit sound
-	gEngfuncs.pEventAPI->EV_PlaySound( 0, ptr->endpos, CHAN_STATIC, rgsz[Com_RandomLong(0,cnt-1)], fvol, fattn, 0, 96 + Com_RandomLong(0,0xf) );
+	if (!isSky && ptr->fraction < 1.0f)
+		CS16HRTF_ImpactSound(0, CHAN_STATIC, *ptr, rgsz[Com_RandomLong(0, cnt - 1)],
+			fvol, fattn, 96 + Com_RandomLong(0, 0xf));
 
 	return chTextureType;
 }
@@ -248,28 +250,12 @@ void EV_HLDM_GunshotDecalTrace( pmtrace_t *pTrace, char *decalName, char chTextu
 	iRand = Com_RandomLong(0,0x7FFF);
 	if ( iRand < (0x7fff/2) )// not every bullet makes a sound.
 	{
-		if( chTextureType == CHAR_TEX_VENT || chTextureType == CHAR_TEX_METAL )
-		{
-			switch( iRand % 2 )
-			{
-			case 0: gEngfuncs.pEventAPI->EV_PlaySound( -1, pTrace->endpos, 0, "weapons/ric_metal-1.wav", 1.0f, ATTN_NORM, 0, PITCH_NORM); break;
-			case 1: gEngfuncs.pEventAPI->EV_PlaySound( -1, pTrace->endpos, 0, "weapons/ric_metal-2.wav", 1.0f, ATTN_NORM, 0, PITCH_NORM); break;
-			}
-		}
-		else
-		{
-			switch( iRand % 7)
-			{
-			case 0:	gEngfuncs.pEventAPI->EV_PlaySound( -1, pTrace->endpos, 0, "weapons/ric1.wav", 1.0, ATTN_NORM, 0, PITCH_NORM ); break;
-			case 1:	gEngfuncs.pEventAPI->EV_PlaySound( -1, pTrace->endpos, 0, "weapons/ric2.wav", 1.0, ATTN_NORM, 0, PITCH_NORM ); break;
-			case 2:	gEngfuncs.pEventAPI->EV_PlaySound( -1, pTrace->endpos, 0, "weapons/ric3.wav", 1.0, ATTN_NORM, 0, PITCH_NORM ); break;
-			case 3:	gEngfuncs.pEventAPI->EV_PlaySound( -1, pTrace->endpos, 0, "weapons/ric4.wav", 1.0, ATTN_NORM, 0, PITCH_NORM ); break;
-			case 4:	gEngfuncs.pEventAPI->EV_PlaySound( -1, pTrace->endpos, 0, "weapons/ric5.wav", 1.0, ATTN_NORM, 0, PITCH_NORM ); break;
-			case 5: gEngfuncs.pEventAPI->EV_PlaySound( -1, pTrace->endpos, 0, "weapons/ric_conc-1.wav", 1.0f, ATTN_NORM, 0, PITCH_NORM); break;
-			case 6: gEngfuncs.pEventAPI->EV_PlaySound( -1, pTrace->endpos, 0, "weapons/ric_conc-2.wav", 1.0f, ATTN_NORM, 0, PITCH_NORM); break;
-			}
-		}
-
+		static const char* const metal[]{"weapons/ric_metal-1.wav", "weapons/ric_metal-2.wav"};
+		static const char* const hardSurface[]{"weapons/ric1.wav", "weapons/ric2.wav", "weapons/ric3.wav",
+			"weapons/ric4.wav", "weapons/ric5.wav", "weapons/ric_conc-1.wav", "weapons/ric_conc-2.wav"};
+		const char* sample = chTextureType == CHAR_TEX_VENT || chTextureType == CHAR_TEX_METAL ?
+			metal[iRand % 2] : hardSurface[iRand % 7];
+		CS16HRTF_ImpactSound(-1, CHAN_AUTO, *pTrace, sample, 1.0f, ATTN_NORM, PITCH_NORM);
 	}
 
 	pe = gEngfuncs.pEventAPI->EV_GetPhysent( pTrace->ent );
@@ -632,7 +618,7 @@ void EV_HLDM_FireBullets(int idx,
 
 			float flCurrentDistance = tr.fraction * flDistance;
 
-			if( flCurrentDistance == 0.0f )
+			if (flCurrentDistance == 0.0f || tr.fraction >= 1.0f)
 			{
 				break;
 			}
@@ -692,7 +678,7 @@ void EV_HLDM_FireBullets(int idx,
 			{
 				gEngfuncs.pEventAPI->EV_SetTraceHull( 2 );
 				gEngfuncs.pEventAPI->EV_PlayerTrace(vecShotSrc, vecSrc, 0, -1, &trOriginal);
-				if( !trOriginal.startsolid )
+				if (!trOriginal.startsolid && trOriginal.fraction < 1.0f)
 					EV_HLDM_DecalGunshot( &trOriginal, iBulletType, 0, r_smoke, g_smoke, b_smoke, true, bSparks, cTextureType, isSky );
 			}
 		}

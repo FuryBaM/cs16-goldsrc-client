@@ -367,21 +367,45 @@ are converted to the corresponding CS2 styles.
 ### Headphone HRTF
 
 Open `cs_settings` and select **Audio → Headphone HRTF**. This optional mode
-uses OpenAL Soft to spatialize your predicted footsteps and weapon sounds played
-by the client. GoldSrc still mixes server-driven sounds, including other
-players' server-driven footsteps, on its usual audio path.
+uses OpenAL Soft for your predicted footsteps, client weapon sounds, bullet
+impacts, ricochets, and footsteps emitted by client model events. On servers
+with the optional plugin below, it also handles other players' movement steps.
+
+World sounds played through HRTF get quieter and lose some high frequencies over
+distance. Solid map geometry between the source and listener adds a stronger,
+smoothly changing muffling effect. High-frequency filtering requires an OpenAL
+runtime with `ALC_EXT_EFX`.
 
 To install the runtime, extract `bin/Win32/soft_oal.dll` from the official
 [OpenAL Soft binaries](https://github.com/kcat/openal-soft/releases/tag/1.25.1)
 and place it beside `client.dll` as `cstrike/cl_dlls/cs16_openal.dll`. The
 mode is off by default. If the runtime or HRTF-capable output is unavailable,
 eligible sounds fall back to GoldSrc and the Audio tab shows the reason.
+Once the runtime or output is available, select **Retry audio** or run
+`hrtf_retry` to try again while leaving the option enabled.
 
 ```cfg
 cl_hrtf 1
 hrtf_status
 cl_hrtf 0
 ```
+
+#### Networked footsteps on your server
+
+1. Use [ReHLDS](https://rehlds.dev/docs/rehlds/install/), AMX Mod X 1.10
+   with FakeMeta, and [ReAPI 5.29](https://github.com/rehlds/ReAPI/releases/tag/5.29.0.358)
+   or later. Compile [cs16_hrtf_steps.sma](server/amxmodx/cs16_hrtf_steps.sma)
+   using the AMX Mod X compiler and the ReAPI includes.
+2. Copy `cs16_hrtf_steps.amxx` to `cstrike/addons/amxmodx/plugins/`, add its
+   filename to `cstrike/addons/amxmodx/configs/plugins.ini`, and change maps.
+3. Join with the updated client DLL and enable **Headphone HRTF**. Run
+   `hrtf_status` to see step counts for OpenAL, obstruction, and native playback.
+
+For a networked step, the client traces four paths around the direct line to the
+source. Partial obstruction softens the transition around corners and doorways.
+Clients without the plugin protocol, spectators, and players on stock servers
+hear the standard GoldSrc footsteps. Clients with the new DLL also use native
+playback for these steps when OpenAL is disabled or unavailable.
 
 ### Radar
 
