@@ -5,6 +5,8 @@
 #include "../ui/vgui2/cs_vgui2.h"
 
 #include <windows.h>
+#include <shellapi.h>
+#include <SDL2/SDL_clipboard.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -194,6 +196,32 @@ void CS16Steam_Frame(double time)
         strncpy(g_lastStatus, status, sizeof(g_lastStatus));
         g_lastStatus[sizeof(g_lastStatus) - 1] = '\0';
     }
+}
+
+static void FormatProfileLink(char (&url)[64], unsigned long long steamId)
+{
+    snprintf(url, sizeof(url), "https://steamcommunity.com/profiles/%llu", steamId);
+}
+
+bool CS16Steam_OpenProfile(unsigned long long steamId)
+{
+    char steamUrl[64];
+    snprintf(steamUrl, sizeof(steamUrl), "steam://url/SteamIDPage/%llu", steamId);
+    if (reinterpret_cast<INT_PTR>(ShellExecuteA(nullptr, "open", steamUrl,
+        nullptr, nullptr, SW_SHOWNORMAL)) > 32)
+        return true;
+
+    char url[64];
+    FormatProfileLink(url, steamId);
+    return reinterpret_cast<INT_PTR>(ShellExecuteA(nullptr, "open", url,
+        nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+}
+
+bool CS16Steam_CopyProfileLink(unsigned long long steamId)
+{
+    char url[64];
+    FormatProfileLink(url, steamId);
+    return SDL_SetClipboardText(url) == 0;
 }
 
 void CS16Steam_Shutdown(void)

@@ -20,6 +20,7 @@ extern "C" void CS16VGUI_ClientCommand(const char* command);
 extern "C" void CS16VGUI_SetMouseVisible(int visible);
 extern "C" void CS16VGUI_Print(const char* text);
 extern "C" void CS16VGUI_Trace(const char* stage);
+extern "C" void CS16VGUI_ScoreboardMousePressed(int x, int y, int rightButton);
 void CS16_MarkMenuEscapeHandled(void);
 
 namespace
@@ -47,6 +48,7 @@ enum
     MAX_HUD_TEXT_DRAWS = 2048,
     MAX_HUD_IMAGE_DRAWS = 64,
     MAX_HUD_RECT_DRAWS = 192,
+    MAX_HUD_OVERLAY_DRAWS = 8,
     MAX_HUD_AVATARS = 33,
     MAX_HUD_AVATAR_SIDE = 64,
     MAX_HUD_OVERVIEW_SIDE = 512
@@ -334,6 +336,7 @@ public:
         m_hudTextDrawCount = 0;
         m_hudImageDrawCount = 0;
         m_hudRectDrawCount = 0;
+        m_hudOverlayRectDrawCount = m_hudOverlayTextDrawCount = 0;
         m_hudOverviewDraw.active = false;
         memset(m_hudAvatars, 0, sizeof(m_hudAvatars));
         m_previewTexture = 0;
@@ -393,6 +396,7 @@ public:
         m_hudTextDrawCount = 0;
         m_hudImageDrawCount = 0;
         m_hudRectDrawCount = 0;
+        m_hudOverlayRectDrawCount = m_hudOverlayTextDrawCount = 0;
         m_hudOverviewDraw.active = false;
         if (m_hudVPanel && m_panel)
         {
@@ -485,19 +489,21 @@ public:
     }
 
     void DrawHudRect(int x, int y, int wide, int tall,
-        int r, int g, int b, int a)
+        int r, int g, int b, int a, bool overlay)
     {
+        int& count = overlay ? m_hudOverlayRectDrawCount : m_hudRectDrawCount;
         if (!m_surface || !m_hudVPanel || wide <= 0 || tall <= 0 ||
-            m_hudRectDrawCount >= MAX_HUD_RECT_DRAWS)
+            count >= (overlay ? MAX_HUD_OVERLAY_DRAWS : MAX_HUD_RECT_DRAWS))
             return;
-        HudRectDraw& draw = m_hudRectDraws[m_hudRectDrawCount++];
+        HudRectDraw* draws = overlay ? m_hudOverlayRectDraws : m_hudRectDraws;
+        HudRectDraw& draw = draws[count++];
         draw.x = x; draw.y = y; draw.wide = wide; draw.tall = tall;
         draw.r = max(0, min(r, 255)); draw.g = max(0, min(g, 255));
         draw.b = max(0, min(b, 255)); draw.a = max(0, min(a, 255));
     }
 
     int DrawHudString(int x, int y, const char* text,
-        int r, int g, int b, int a)
+        int r, int g, int b, int a, bool overlay)
     {
         if (!m_surface || !m_vpanel || !text)
             return -1;
@@ -532,14 +538,16 @@ public:
             a = a * intensity / 255;
         }
 
-        if (m_hudTextDrawCount < MAX_HUD_TEXT_DRAWS)
+        int& count = overlay ? m_hudOverlayTextDrawCount : m_hudTextDrawCount;
+        if (count < (overlay ? MAX_HUD_OVERLAY_DRAWS : MAX_HUD_TEXT_DRAWS))
         {
-            HudTextDraw& draw = m_hudTextDraws[m_hudTextDrawCount++];
+            HudTextDraw* draws = overlay ? m_hudOverlayTextDraws : m_hudTextDraws;
+            HudTextDraw& draw = draws[count++];
             draw.x = x; draw.y = y;
             draw.r = r; draw.g = g; draw.b = b; draw.a = a;
             strncpy(draw.text, text, sizeof(draw.text));
             draw.text[sizeof(draw.text) - 1] = '\0';
-            if (m_hudTextDrawCount == 1 && m_hudVPanel)
+            if (count == 1 && m_hudVPanel)
             {
                 m_panel->Repaint(m_hudVPanel);
                 m_surface->Invalidate(m_hudVPanel);
@@ -569,7 +577,8 @@ public:
     {
         if (!m_surface || !m_hudVPanel ||
             (m_hudTextDrawCount == 0 && m_hudImageDrawCount == 0 &&
-             m_hudRectDrawCount == 0 && !m_hudOverviewDraw.active))
+             m_hudRectDrawCount == 0 && !m_hudOverviewDraw.active &&
+             m_hudOverlayTextDrawCount == 0 && m_hudOverlayRectDrawCount == 0))
             return;
 
         m_surface->PushMakeCurrent(m_hudVPanel, false);
@@ -596,13 +605,7 @@ public:
                     draw.x + draw.wide, draw.y + draw.tall);
             }
         }
-        for (int i = 0; i < m_hudRectDrawCount; ++i)
-        {
-            const HudRectDraw& draw = m_hudRectDraws[i];
-            m_surface->DrawSetColor(draw.r, draw.g, draw.b, draw.a);
-            m_surface->DrawFilledRect(draw.x, draw.y,
-                draw.x + draw.wide, draw.y + draw.tall);
-        }
+        PaintHudRects(m_hudRectDraws, m_hudRectDrawCount);
         for (int i = 0; i < m_hudImageDrawCount; ++i)
         {
             const HudImageDraw& draw = m_hudImageDraws[i];
@@ -634,9 +637,30 @@ public:
             m_surface->PopMakeCurrent(m_hudVPanel);
             return;
         }
-        for (int i = 0; i < m_hudTextDrawCount; ++i)
+        // VGUI batches glyphs, so flush the table text before covering it
+        // with the opaque player menu, then paint the menu text on top.
+        PaintHudStrings(m_hudTextDraws, m_hudTextDrawCount);
+        PaintHudRects(m_hudOverlayRectDraws, m_hudOverlayRectDrawCount);
+        PaintHudStrings(m_hudOverlayTextDraws, m_hudOverlayTextDrawCount);
+        m_surface->PopMakeCurrent(m_hudVPanel);
+    }
+
+    void PaintHudRects(const HudRectDraw* draws, int count)
+    {
+        for (int i = 0; i < count; ++i)
         {
-            const HudTextDraw& draw = m_hudTextDraws[i];
+            const HudRectDraw& draw = draws[i];
+            m_surface->DrawSetColor(draw.r, draw.g, draw.b, draw.a);
+            m_surface->DrawFilledRect(draw.x, draw.y,
+                draw.x + draw.wide, draw.y + draw.tall);
+        }
+    }
+
+    void PaintHudStrings(const HudTextDraw* draws, int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            const HudTextDraw& draw = draws[i];
             wchar_t wide[512];
             const int length = ConvertText(draw.text, wide, ARRAYSIZE(wide));
             m_surface->DrawSetTextFont(m_hudFont);
@@ -644,8 +668,8 @@ public:
             m_surface->DrawSetTextPos(draw.x, draw.y);
             m_surface->DrawPrintText(wide, length);
         }
-        m_surface->DrawFlushText();
-        m_surface->PopMakeCurrent(m_hudVPanel);
+        if (count)
+            m_surface->DrawFlushText();
     }
 
     bool ShowMenu(int menuId)
@@ -729,6 +753,7 @@ public:
             ResizeToScreen();
             m_visible = true;
             m_legacyCursorVisible = false;
+            m_scoreboardCursor = false;
             m_panel->SetKeyBoardInputEnabled(m_vpanel, true);
             m_panel->SetMouseInputEnabled(m_vpanel, true);
             m_panel->SetVisible(m_vpanel, true);
@@ -772,15 +797,26 @@ public:
         CS16VGUI_SetMouseVisible(0);
     }
 
-    void SetLegacyCursorVisible(bool visible)
+    void SetLegacyCursorVisible(bool visible, bool scoreboard)
     {
+        const bool wasScoreboard = m_scoreboardCursor;
         m_legacyCursorVisible = visible && !m_visible;
+        m_scoreboardCursor = m_legacyCursorVisible && scoreboard;
         if (!m_vpanel || !m_panel || !m_surface)
             return;
+
+        if (!m_visible)
+            m_panel->SetMouseInputEnabled(m_vpanel, m_scoreboardCursor);
 
         if (m_visible || m_legacyCursorVisible)
         {
             m_panel->SetVisible(m_vpanel, true);
+            if (m_scoreboardCursor && !wasScoreboard)
+            {
+                ResizeToScreen();
+                m_panel->MoveToFront(m_vpanel);
+                m_input->SetMouseFocus(m_vpanel);
+            }
             m_surface->UnlockCursor();
             m_surface->CalculateMouseVisible();
             m_surface->SetCursor(vgui2::dc_arrow);
@@ -793,6 +829,15 @@ public:
             // dc_none, otherwise the pause menu is left without a cursor.
             m_surface->CalculateMouseVisible();
         }
+    }
+
+    bool GetCursorPosition(int* x, int* y) const
+    {
+        if (!m_scoreboardCursor || !m_input)
+            return false;
+
+        m_input->GetCursorPos(*x, *y);
+        return true;
     }
 
     bool KeyInput(int keynum)
@@ -926,7 +971,7 @@ public:
 
     vgui2::VPANEL IsWithinTraverse(int x, int y, bool) override
     {
-        if (!m_visible || !m_panel || !m_vpanel)
+        if ((!m_visible && !m_scoreboardCursor) || !m_panel || !m_vpanel)
             return 0;
         int wide = 0;
         int tall = 0;
@@ -956,10 +1001,23 @@ public:
     bool RequestFocusNext(vgui2::VPANEL) override { return false; }
     void OnMessage(const KeyValues* params, vgui2::VPANEL) override
     {
-        if (!m_visible || !params)
+        if ((!m_visible && !m_scoreboardCursor) || !params)
             return;
 
         const char* name = params->GetName();
+        if (m_scoreboardCursor)
+        {
+            if (name && !_stricmp(name, "MousePressed"))
+            {
+                const int code = const_cast<KeyValues*>(params)->GetInt("code", vgui2::MOUSE_LEFT);
+                int x, y;
+                if ((code == vgui2::MOUSE_LEFT || code == vgui2::MOUSE_RIGHT) &&
+                    GetCursorPosition(&x, &y))
+                    CS16VGUI_ScoreboardMousePressed(x, y, code == vgui2::MOUSE_RIGHT);
+            }
+            return;
+        }
+
         if (name && (!_stricmp(name, "MousePressed") ||
             !_stricmp(name, "MouseDoublePressed")) &&
             const_cast<KeyValues*>(params)->GetInt("code", vgui2::MOUSE_LEFT) == vgui2::MOUSE_LEFT)
@@ -2216,6 +2274,7 @@ private:
     CCS16HudTextPanel m_hudPanelClient;
     bool m_visible;
     bool m_legacyCursorVisible;
+    bool m_scoreboardCursor = false;
     int m_currentMenu;
     int m_team;
     int m_entryCount;
@@ -2223,6 +2282,10 @@ private:
     int m_selectedEntry;
     HudTextDraw m_hudTextDraws[MAX_HUD_TEXT_DRAWS];
     int m_hudTextDrawCount;
+    HudTextDraw m_hudOverlayTextDraws[MAX_HUD_OVERLAY_DRAWS];
+    int m_hudOverlayTextDrawCount = 0;
+    HudRectDraw m_hudOverlayRectDraws[MAX_HUD_OVERLAY_DRAWS];
+    int m_hudOverlayRectDrawCount = 0;
     HudImageDraw m_hudImageDraws[MAX_HUD_IMAGE_DRAWS];
     int m_hudImageDrawCount;
     HudAvatar m_hudAvatars[MAX_HUD_AVATARS];
@@ -2319,9 +2382,14 @@ public:
     int GetHudFontTall() { return IsReady() ? m_viewport.GetHudFontTall() : 0; }
     bool KeyInput(int keynum) { return IsReady() && m_viewport.KeyInput(keynum); }
     void SetTeam(int team) { if (IsReady()) m_viewport.SetTeam(team); }
-    void SetLegacyCursorVisible(bool visible)
+    void SetLegacyCursorVisible(bool visible, bool scoreboard)
     {
-        if (IsReady()) m_viewport.SetLegacyCursorVisible(visible);
+        if (IsReady()) m_viewport.SetLegacyCursorVisible(visible, scoreboard);
+    }
+
+    bool GetCursorPosition(int* x, int* y) const
+    {
+        return IsReady() && m_viewport.GetCursorPosition(x, y);
     }
     void BeginHudTextFrame()
     {
@@ -2345,16 +2413,16 @@ public:
             rotateClockwise, x, y, wide, tall, alpha);
     }
     void DrawHudRect(int x, int y, int wide, int tall,
-        int r, int g, int b, int a)
+        int r, int g, int b, int a, bool overlay = false)
     {
         if (IsReady())
-            m_viewport.DrawHudRect(x, y, wide, tall, r, g, b, a);
+            m_viewport.DrawHudRect(x, y, wide, tall, r, g, b, a, overlay);
     }
     int DrawHudString(int x, int y, const char* text,
-        int r, int g, int b, int a)
+        int r, int g, int b, int a, bool overlay = false)
     {
         return IsReady()
-            ? m_viewport.DrawHudString(x, y, text, r, g, b, a)
+            ? m_viewport.DrawHudString(x, y, text, r, g, b, a, overlay)
             : -1;
     }
     bool GetHudStringSize(const char* text, int& wide, int& tall)
@@ -2413,9 +2481,14 @@ extern "C" void CS16VGUI2_SetTeam(int team)
     g_clientVGUI.SetTeam(team);
 }
 
-extern "C" void CS16VGUI2_SetLegacyCursorVisible(int visible)
+extern "C" void CS16VGUI2_SetLegacyCursorVisible(int visible, int scoreboard)
 {
-    g_clientVGUI.SetLegacyCursorVisible(visible != 0);
+    g_clientVGUI.SetLegacyCursorVisible(visible != 0, scoreboard != 0);
+}
+
+extern "C" int CS16VGUI2_GetCursorPosition(int* x, int* y)
+{
+    return g_clientVGUI.GetCursorPosition(x, y);
 }
 
 extern "C" void CS16VGUI2_BeginHudTextFrame(void)
@@ -2449,10 +2522,22 @@ extern "C" void CS16VGUI2_DrawHudRect(int x, int y, int wide, int tall,
     g_clientVGUI.DrawHudRect(x, y, wide, tall, r, g, b, a);
 }
 
+extern "C" void CS16VGUI2_DrawHudOverlayRect(int x, int y, int wide, int tall,
+    int r, int g, int b, int a)
+{
+    g_clientVGUI.DrawHudRect(x, y, wide, tall, r, g, b, a, true);
+}
+
 extern "C" int CS16VGUI2_DrawHudString(int x, int y, const char* text,
     int r, int g, int b, int a)
 {
     return g_clientVGUI.DrawHudString(x, y, text, r, g, b, a);
+}
+
+extern "C" int CS16VGUI2_DrawHudOverlayString(int x, int y, const char* text,
+    int r, int g, int b, int a)
+{
+    return g_clientVGUI.DrawHudString(x, y, text, r, g, b, a, true);
 }
 
 extern "C" int CS16VGUI2_GetHudStringSize(const char* text, int* wide, int* tall)

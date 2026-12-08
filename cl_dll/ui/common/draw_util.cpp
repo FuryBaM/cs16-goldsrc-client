@@ -259,7 +259,7 @@ static int ScrollHudString(char* text, int available, int fullWidth, const HudMa
 // Draws through the scheme font, trimming the tail when the caller gave a right
 // edge. Returns -1 when VGUI2 cannot draw, so the caller can fall back.
 static int DrawSchemeString(int x, int y, int maxX, const char* legacy,
-    int r, int g, int b, const HudMarquee* marquee = nullptr)
+    int r, int g, int b, const HudMarquee* marquee = nullptr, bool overlay = false)
 {
     char clean[4096];
     StripTextEscapes(legacy, clean, sizeof(clean), r, g, b);
@@ -295,7 +295,8 @@ static int DrawSchemeString(int x, int y, int maxX, const char* legacy,
     if (!clean[0])
         return x;
 
-    const int drawn = CS16VGUI2_DrawHudString(x, y, clean, r, g, b, 255);
+    const int drawn = overlay ? CS16VGUI2_DrawHudOverlayString(x, y, clean, r, g, b, 255)
+        : CS16VGUI2_DrawHudString(x, y, clean, r, g, b, 255);
     return drawn >= 0 ? x + drawn : -1;
 }
 
@@ -419,6 +420,14 @@ int DrawUtils::DrawHudString(int x, int y, int iMaxX, const char* szString,
     int r, int g, int b, float /*scale*/, bool /*drawing*/)
 {
     return DrawHudStringWithOverflow(x, y, iMaxX, szString, r, g, b, nullptr);
+}
+
+int DrawUtils::DrawHudOverlayString(int x, int y, int maxX, const char* text,
+    int r, int g, int b)
+{
+    char converted[4096];
+    const char* s = CS16_LegacyHudText(text, converted, sizeof(converted));
+    return DrawSchemeString(x, y, maxX, s, r, g, b, nullptr, true);
 }
 
 int DrawUtils::DrawHudStringMarquee(int x, int y, int iMaxX, const char* szString,

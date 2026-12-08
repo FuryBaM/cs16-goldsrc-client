@@ -309,6 +309,12 @@ bool CS16_CloseTopmostMenu(void)
 		return true;
 	}
 
+	if (gHUD.m_Scoreboard.LeavePlayerMenuMode())
+	{
+		CS16_MarkMenuEscapeHandled();
+		return true;
+	}
+
 	if (gHUD.m_Menu.m_fMenuDisplayed)
 	{
 		gHUD.m_Menu.m_fMenuDisplayed = 0;

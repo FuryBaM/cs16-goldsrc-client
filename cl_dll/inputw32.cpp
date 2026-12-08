@@ -87,6 +87,7 @@ static bool IN_UseRawInput()
 
 int			mouse_buttons;
 int			mouse_oldbuttonstate;
+static int s_scoreboardMouseButtons;
 POINT		current_pos;
 int			old_mouse_x, old_mouse_y, mx_accum, my_accum;
 float		mouse_x, mouse_y;
@@ -482,8 +483,30 @@ void CL_DLLEXPORT IN_MouseEvent (int mstate)
 {
 	int		i;
 
+	const int rightButton = 1 << 1;
+	if ( !iMouseInUse && !g_iVisibleMouse && ( mstate & rightButton ) &&
+		!( ( mouse_oldbuttonstate | s_scoreboardMouseButtons ) & rightButton ) )
+		gHUD.m_Scoreboard.EnterPlayerMenuMode();
+
+	s_scoreboardMouseButtons &= mstate;
+	if ( gHUD.m_Scoreboard.IsPlayerMenuMode() )
+	{
+		s_scoreboardMouseButtons |= mstate;
+		for ( i = 0; i < mouse_buttons; ++i )
+		{
+			if ( mouse_oldbuttonstate & ( 1 << i ) )
+				gEngfuncs.Key_Event( K_MOUSE1 + i, 0 );
+		}
+		mouse_oldbuttonstate = 0;
+		return;
+	}
+
 	if ( iMouseInUse || g_iVisibleMouse )
 		return;
+
+	// A press made while selecting a scoreboard action belongs to that UI
+	// through its release, even if the action has already closed the cursor.
+	mstate &= ~s_scoreboardMouseButtons;
 
 	// perform button actions
 	for (i=0 ; i<mouse_buttons ; i++)
@@ -733,6 +756,9 @@ IN_ClearStates
 */
 void CL_DLLEXPORT IN_ClearStates (void)
 {
+	if ( gHUD.m_Scoreboard.IsPlayerMenuMode() )
+		gHUD.m_Scoreboard.UserCmd_HideScores();
+	s_scoreboardMouseButtons = 0;
 	if ( !mouseactive )
 		return;
 

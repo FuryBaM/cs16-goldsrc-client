@@ -370,6 +370,26 @@ Return 1 to allow engine to process the key, otherwise, act on it as needed
 int CL_DLLEXPORT HUD_Key_Event( int down, int keynum, const char *pszCurrentBinding )
 {
 //	RecClKeyEvent(down, keynum, pszCurrentBinding);
+	// Some Steam builds deliver mouse buttons through the key callback.
+	if (keynum >= K_MOUSE1 && keynum <= K_MOUSE5)
+	{
+		static unsigned int consumedMouseButtons = 0;
+		const unsigned int bit = 1u << (keynum - K_MOUSE1);
+		if (!down && (consumedMouseButtons & bit))
+		{
+			consumedMouseButtons &= ~bit;
+			return 0;
+		}
+		if (down && (gHUD.m_Scoreboard.IsPlayerMenuMode() ||
+			(keynum == K_MOUSE2 && gHUD.m_Scoreboard.EnterPlayerMenuMode())))
+		{
+			consumedMouseButtons |= bit;
+			return 0;
+		}
+	}
+	if ((keynum == K_MWHEELUP || keynum == K_MWHEELDOWN) && gHUD.m_Scoreboard.IsPlayerMenuMode())
+		return 0;
+
 	// GoldSrc keeps waiting for joinclass after that panel was dismissed and
 	// rejects chooseteam. Let the normal binding restore the pending class locally.
 	if (down && CS16_ReopenPendingSelectionMenu(pszCurrentBinding))

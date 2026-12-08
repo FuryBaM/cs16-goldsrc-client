@@ -38,6 +38,8 @@ extern "C" void CS16VGUI_ImplReleaseCommandMenu(void);
 namespace
 {
 bool g_vguiInitialized = false;
+bool g_menuCursorVisible = false;
+bool g_scoreboardCursorVisible = false;
 bool g_vguiDisabledForSession = false;
 bool g_vguiCommandsRegistered = false;
 bool g_commandMenuPressed = false;
@@ -947,13 +949,11 @@ extern "C" void CS16VGUI_ClientCommand(const char* command)
 		CS16_StartupTrace("VGUI1: client command returned");
 }
 
-extern "C" void CS16VGUI_SetMouseVisible(int visible)
+static void UpdateCursorVisibility()
 {
-    const int next = visible ? 1 : 0;
-    // VGUI1 commandmenu.txt shares the window with the VGUI2 viewport.  The
-    // latter owns GoldSrc's popup list, so keep a non-interactive VGUI2 popup
-    // alive while a legacy menu needs the platform cursor.
-    CS16VGUI2_SetLegacyCursorVisible(next);
+    const int next = g_menuCursorVisible || g_scoreboardCursorVisible;
+    // VGUI2 owns the popup list used by Steam to release the platform cursor.
+    CS16VGUI2_SetLegacyCursorVisible(next, g_scoreboardCursorVisible);
     if (g_iVisibleMouse == next)
         return;
 
@@ -964,6 +964,29 @@ extern "C" void CS16VGUI_SetMouseVisible(int visible)
     }
 
     g_iVisibleMouse = next;
+}
+
+extern "C" void CS16VGUI_SetMouseVisible(int visible)
+{
+    g_menuCursorVisible = visible != 0;
+    if (g_menuCursorVisible && gHUD.m_Scoreboard.LeavePlayerMenuMode())
+        return;
+    UpdateCursorVisibility();
+}
+
+extern "C" int CS16VGUI_SetScoreboardCursorVisible(int visible)
+{
+    if (visible && (g_menuCursorVisible || !CS16VGUI2_IsViewportReady()))
+        return 0;
+
+    g_scoreboardCursorVisible = visible != 0;
+    UpdateCursorVisibility();
+    return 1;
+}
+
+extern "C" void CS16VGUI_ScoreboardMousePressed(int x, int y, int rightButton)
+{
+    gHUD.m_Scoreboard.PlayerMenuClick(x, y, rightButton != 0);
 }
 
 extern "C" void CS16VGUI_Print(const char* text)

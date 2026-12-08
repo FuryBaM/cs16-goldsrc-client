@@ -364,6 +364,10 @@ public:
 	void GetAllPlayersInfo( void );
 
 	bool ShouldDrawScoreboard() const;
+	bool EnterPlayerMenuMode();
+	bool LeavePlayerMenuMode();
+	bool IsPlayerMenuMode() const { return m_playerMenuMode; }
+	void PlayerMenuClick( int x, int y, bool rightButton );
 
 	CHudUserCmd(ShowScores);
 	CHudUserCmd(HideScores);
@@ -382,6 +386,16 @@ public:
 	bool m_bShowscoresHeld;
 
 private:
+	struct PlayerMenuRow
+	{
+		unsigned long long steamId;
+		int top, bottom;
+	};
+
+	bool CanUsePlayerMenu() const;
+	int PlayerAtCursor( int x, int y ) const;
+	void DrawPlayerMenu();
+
 	int UpdateTeamScores();
 	int DrawTeams( int y, int rowHeight, int textHeight, int headingHeight, int sectionGap );
 	int DrawPlayers( int y, int rowHeight, int textHeight, int nameOffset = 0, const char *team = NULL );
@@ -390,6 +404,13 @@ private:
 	int m_fLastKillTime;
 	RGBA m_colors;
 	bool m_bDrawStroke;
+	bool m_playerMenuMode = false;
+	int m_selectedPlayer = 0;
+	unsigned long long m_selectedSteamId = 0;
+	int m_pointerX = -1, m_pointerY = -1;
+	int m_menuLeft = 0, m_menuTop = 0;
+	int m_menuWidth = 0, m_menuRowHeight = 0;
+	PlayerMenuRow m_playerMenuRows[MAX_PLAYERS + 1]{};
 	cvar_t *cl_showpacketloss;
 	cvar_t *cl_showplayerversion;
 };

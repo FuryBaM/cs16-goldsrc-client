@@ -30,6 +30,8 @@
 #include "draw_util.h"
 #include "platform/steam_integration.h"
 #include "ui/common/hud_style.h"
+#include "ui/vgui1/cs_vgui.h"
+#include "ui/vgui2/cs_vgui2.h"
 
 hud_player_info_t   g_PlayerInfoList[MAX_PLAYERS+1]; // player info from the engine
 extra_player_info_t	g_PlayerExtraInfo[MAX_PLAYERS+1]; // additional player info sent directly to the client dll
@@ -144,6 +146,7 @@ int CHudScoreboard :: Init( void )
 
 int CHudScoreboard :: VidInit( void )
 {
+	LeavePlayerMenuMode();
 	xstart = ScreenWidth * 0.125f;
 	xend = ScreenWidth - xstart;
 	ystart = 100;
@@ -156,6 +159,7 @@ int CHudScoreboard :: VidInit( void )
 
 void CHudScoreboard :: InitHUDData( void )
 {
+	UserCmd_HideScores();
 	memset( g_PlayerExtraInfo, 0, sizeof g_PlayerExtraInfo );
 	m_iLastKilledBy = 0;
 	m_fLastKillTime = 0;
@@ -184,6 +188,163 @@ bool CHudScoreboard :: ShouldDrawScoreboard() const
 		return true;
 
 	return false;
+}
+
+static bool HasSteamProfile( unsigned long long steamId )
+{
+	// Public universe, individual account, nonzero account number.
+	return ( steamId >> 56 ) == 1 && ( ( steamId >> 52 ) & 0xf ) == 1 &&
+		static_cast<unsigned int>( steamId ) != 0;
+}
+
+bool CHudScoreboard :: CanUsePlayerMenu() const
+{
+	return m_bShowscoresHeld && !m_bForceDraw && !gHUD.m_Menu.m_fMenuDisplayed &&
+		gHUD.m_pCvarDraw && gHUD.m_pCvarDraw->value && !( gHUD.m_iHideHUDDisplay & HIDEHUD_ALL );
+}
+
+bool CHudScoreboard :: EnterPlayerMenuMode()
+{
+	if ( m_playerMenuMode || !CanUsePlayerMenu() || !CS16VGUI_SetScoreboardCursorVisible( 1 ) )
+		return false;
+
+	memset( m_playerMenuRows, 0, sizeof( m_playerMenuRows ) );
+	m_playerMenuMode = true;
+	return true;
+}
+
+bool CHudScoreboard :: LeavePlayerMenuMode()
+{
+	if ( !m_playerMenuMode )
+		return false;
+
+	m_playerMenuMode = false;
+	m_selectedPlayer = 0;
+	m_selectedSteamId = 0;
+	m_pointerX = m_pointerY = -1;
+	CS16VGUI_SetScoreboardCursorVisible( 0 );
+	return true;
+}
+
+int CHudScoreboard :: PlayerAtCursor( int x, int y ) const
+{
+	if ( x < xstart || x >= xend )
+		return 0;
+
+	for ( int player = 1; player < MAX_PLAYERS; ++player )
+	{
+		const PlayerMenuRow& row = m_playerMenuRows[player];
+		if ( row.steamId && y >= row.top && y < row.bottom )
+			return player;
+	}
+	return 0;
+}
+
+void CHudScoreboard :: PlayerMenuClick( int x, int y, bool rightButton )
+{
+	if ( !m_playerMenuMode )
+		return;
+	if ( !CanUsePlayerMenu() )
+	{
+		LeavePlayerMenuMode();
+		return;
+	}
+
+	if ( m_selectedPlayer )
+	{
+		hud_player_info_t player{};
+		GetPlayerInfo( m_selectedPlayer, &player );
+		const bool currentPlayer = player.name && player.name[0] && player.m_nSteamID == m_selectedSteamId;
+		if ( !rightButton && currentPlayer && m_menuRowHeight > 0 &&
+			x >= m_menuLeft && x < m_menuLeft + m_menuWidth &&
+			y >= m_menuTop && y < m_menuTop + 3 * m_menuRowHeight )
+		{
+			const int row = ( y - m_menuTop ) / m_menuRowHeight;
+			if ( row == 1 )
+			{
+				const unsigned long long steamId = m_selectedSteamId;
+				UserCmd_HideScores();
+				if ( !CS16Steam_OpenProfile( steamId ) )
+					gEngfuncs.pfnCenterPrint( "Could not open Steam profile" );
+			}
+			else if ( row == 2 )
+			{
+				const bool copied = CS16Steam_CopyProfileLink( m_selectedSteamId );
+				m_selectedPlayer = 0;
+				gEngfuncs.pfnCenterPrint( copied ? "Steam profile link copied" : "Could not copy profile link" );
+			}
+			return;
+		}
+		m_selectedPlayer = 0;
+	}
+
+	if ( rightButton )
+		return;
+
+	const int player = PlayerAtCursor( x, y );
+	if ( !player )
+		return;
+
+	hud_player_info_t info{};
+	GetPlayerInfo( player, &info );
+	if ( !info.name || !info.name[0] || info.m_nSteamID != m_playerMenuRows[player].steamId )
+		return;
+
+	m_selectedPlayer = player;
+	m_selectedSteamId = info.m_nSteamID;
+	m_menuLeft = x + 8;
+	m_menuTop = y + 8;
+	m_menuRowHeight = 0;
+}
+
+static const char* const g_profileActions[] = { "Open Steam profile", "Copy profile link" };
+
+void CHudScoreboard :: DrawPlayerMenu()
+{
+	if ( !m_selectedPlayer )
+		return;
+	if ( m_playerMenuRows[m_selectedPlayer].steamId != m_selectedSteamId )
+	{
+		m_selectedPlayer = 0;
+		return;
+	}
+
+	hud_player_info_t player{};
+	GetPlayerInfo( m_selectedPlayer, &player );
+	if ( !player.name || !player.name[0] || player.m_nSteamID != m_selectedSteamId )
+	{
+		m_selectedPlayer = 0;
+		return;
+	}
+
+	const int inset = 8;
+	int openWidth, copyWidth, textHeight;
+	if ( !CS16VGUI2_GetHudStringSize( g_profileActions[0], &openWidth, &textHeight ) ||
+		!CS16VGUI2_GetHudStringSize( g_profileActions[1], &copyWidth, &textHeight ) )
+		return;
+
+	m_menuWidth = min( ScreenWidth - 2 * inset, 2 * inset + max( openWidth, copyWidth ) );
+	m_menuRowHeight = textHeight + 10;
+	const int height = 3 * m_menuRowHeight;
+	m_menuLeft = max( inset, min( m_menuLeft, ScreenWidth - m_menuWidth - inset ) );
+	m_menuTop = max( inset, min( m_menuTop, ScreenHeight - height - inset ) );
+	const int right = m_menuLeft + m_menuWidth;
+	const int textOffset = ( m_menuRowHeight - textHeight ) / 2;
+
+	CS16VGUI2_DrawHudOverlayRect( m_menuLeft, m_menuTop, m_menuWidth, height, 255, 140, 0, 255 );
+	CS16VGUI2_DrawHudOverlayRect( m_menuLeft + 1, m_menuTop + 1, m_menuWidth - 2, height - 2, 12, 9, 5, 255 );
+	DrawUtils::DrawHudOverlayString( m_menuLeft + inset, m_menuTop + textOffset, right - inset,
+		player.name, 255, 173, 67 );
+	CS16VGUI2_DrawHudOverlayRect( m_menuLeft + 1, m_menuTop + m_menuRowHeight, m_menuWidth - 2, 1, 148, 82, 0, 220 );
+	for ( int i = 0; i < 2; ++i )
+	{
+		const int top = m_menuTop + ( i + 1 ) * m_menuRowHeight;
+		if ( m_pointerX >= m_menuLeft && m_pointerX < right &&
+			m_pointerY >= top && m_pointerY < top + m_menuRowHeight )
+			CS16VGUI2_DrawHudOverlayRect( m_menuLeft + 1, top + 1, m_menuWidth - 2, m_menuRowHeight - 2, 150, 83, 0, 154 );
+		DrawUtils::DrawHudOverlayString( m_menuLeft + inset, top + textOffset, right - inset,
+			g_profileActions[i], 255, 215, 155 );
+	}
 }
 
 static constexpr int ScoreboardEdgeMargin = 2;
@@ -236,6 +397,12 @@ int CHudScoreboard :: Draw( float flTime )
 
 int CHudScoreboard :: DrawScoreboard( float fTime )
 {
+	if ( m_playerMenuMode )
+	{
+		if ( !CanUsePlayerMenu() || !CS16VGUI2_GetCursorPosition( &m_pointerX, &m_pointerY ) )
+			LeavePlayerMenuMode();
+		memset( m_playerMenuRows, 0, sizeof( m_playerMenuRows ) );
+	}
 	GetAllPlayersInfo();
 	int playerCount = 0;
 	for ( int i = 1; i < MAX_PLAYERS; ++i )
@@ -310,6 +477,8 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 		nextRowY = DrawTeams( nextRowY, spacing.rowHeight, textHeight, spacing.teamHeadingHeight, spacing.sectionGap );
 	if ( hasUnassigned )
 		DrawPlayers( nextRowY + ( teamCount > 0 ? spacing.sectionGap : 0 ), spacing.rowHeight, textHeight );
+	if ( m_playerMenuMode )
+		DrawPlayerMenu();
 	return 1;
 }
 
@@ -507,6 +676,15 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 		{
 			FillRGBABlend( xstart, contentY, xend - xstart, contentHeight,
 				255, 255, 255, isDead ? 7 : 15 );
+		}
+
+		if ( m_playerMenuMode && HasSteamProfile( pl_info->m_nSteamID ) )
+		{
+			m_playerMenuRows[best_player] = { pl_info->m_nSteamID, contentY, contentY + contentHeight };
+			if ( ( best_player == m_selectedPlayer && pl_info->m_nSteamID == m_selectedSteamId ) ||
+				( !m_selectedPlayer && m_pointerX >= xstart && m_pointerX < xend &&
+					m_pointerY >= contentY && m_pointerY < contentY + contentHeight ) )
+				FillRGBABlend( xstart + 1, contentY, xend - xstart - 2, contentHeight, 184, 112, 15, 92 );
 		}
 
 		int nameX = NAME_POS_START() + nameoffset;
@@ -770,11 +948,13 @@ void CHudScoreboard :: UserCmd_ShowScores( void )
 void CHudScoreboard :: UserCmd_HideScores( void )
 {
 	m_bForceDraw = m_bShowscoresHeld = false;
+	LeavePlayerMenuMode();
 }
 
 
 void CHudScoreboard	:: UserCmd_ShowScoreboard2()
 {
+	LeavePlayerMenuMode();
 	if( gEngfuncs.Cmd_Argc() != 9 )
 	{
 		ConsolePrint("showscoreboard2 <xstart> <xend> <ystart> <yend> <r> <g> <b> <a>");
@@ -794,5 +974,5 @@ void CHudScoreboard	:: UserCmd_ShowScoreboard2()
 
 void CHudScoreboard :: UserCmd_HideScoreboard2()
 {
-	m_bForceDraw = m_bShowscoresHeld = false; // and disable it
+	UserCmd_HideScores();
 }

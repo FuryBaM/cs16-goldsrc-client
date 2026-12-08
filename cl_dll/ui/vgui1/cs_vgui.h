@@ -43,6 +43,7 @@ int CS16VGUI_IsMenuVisible(void);
 int CS16VGUI_GetCurrentMenu(void);
 void CS16VGUI_DisableForSession(void);
 int CS16VGUI_KeyInput(int down, int keynum, const char* currentBinding);
+int CS16VGUI_SetScoreboardCursorVisible(int visible);
 
 int CS16VGUI_LoadResourceLayout(const char* filename,
     cs16_vgui_resource_control_t* controls, int maxControls);
