@@ -351,6 +351,17 @@ static constexpr int ScoreboardEdgeMargin = 2;
 static constexpr int ScoreboardBottomPadding = 5;
 static constexpr int ScoreboardPlayerGap = 2;
 
+static void FillScoreboardRect( int x, int y, int wide, int tall, int r, int g, int b, int a )
+{
+	if ( !CS16VGUI2_QueueScoreboardRect( x, y, wide, tall, r, g, b, a ) )
+	{
+		if ( a == 255 )
+			FillRGBA( x, y, wide, tall, r, g, b, a );
+		else
+			FillRGBABlend( x, y, wide, tall, r, g, b, a );
+	}
+}
+
 struct ScoreboardSpacing
 {
 	int rowHeight;
@@ -441,8 +452,20 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 
 	// print the heading line
 
-	DrawUtils::DrawRectangle(xstart, ystart, xend - xstart, yend - ystart,
-		m_colors.r, m_colors.g, m_colors.b, m_colors.a, m_bDrawStroke);
+	const bool layered = m_bShowscoresHeld && !m_bForceDraw && CS16VGUI2_BeginHudScoreboard();
+	if ( layered )
+	{
+		const int wide = xend - xstart;
+		const int tall = yend - ystart;
+		FillScoreboardRect( xstart, ystart, wide, tall, m_colors.r, m_colors.g, m_colors.b, m_colors.a );
+		FillScoreboardRect( xstart, ystart, wide, 1, 255, 140, 0, 255 );
+		FillScoreboardRect( xstart, yend - 1, wide, 1, 255, 140, 0, 255 );
+		FillScoreboardRect( xstart, ystart + 1, 1, tall - 2, 255, 140, 0, 255 );
+		FillScoreboardRect( xend - 1, ystart + 1, 1, tall - 2, 255, 140, 0, 255 );
+	}
+	else
+		DrawUtils::DrawRectangle( xstart, ystart, xend - xstart, yend - ystart,
+			m_colors.r, m_colors.g, m_colors.b, m_colors.a, m_bDrawStroke );
 
 	const int separatorOffset = max( textHeight + 5,
 		min( 2 * spacing.rowHeight, spacing.headerHeight - 2 ) );
@@ -470,13 +493,15 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 	DrawUtils::DrawHudStringReverse( PING_POS_END(), ypos, PING_POS_START(), "PING", 255, 140, 0 );
 
 	const int separatorY = ystart + separatorOffset;
-	FillRGBA( xstart, separatorY, xend - xstart, 1, 255, 140, 0, 255 );
+	FillScoreboardRect( xstart, separatorY, xend - xstart, 1, 255, 140, 0, 255 );
 
 	int nextRowY = ystart + spacing.headerHeight;
 	if ( teamCount > 0 )
 		nextRowY = DrawTeams( nextRowY, spacing.rowHeight, textHeight, spacing.teamHeadingHeight, spacing.sectionGap );
 	if ( hasUnassigned )
 		DrawPlayers( nextRowY + ( teamCount > 0 ? spacing.sectionGap : 0 ), spacing.rowHeight, textHeight );
+	if ( layered )
+		CS16VGUI2_EndHudScoreboard();
 	if ( m_playerMenuMode )
 		DrawPlayerMenu();
 	return 1;
@@ -615,7 +640,7 @@ int CHudScoreboard :: DrawTeams( int ypos, int rowHeight, int textHeight, int he
 		team_info->already_drawn = TRUE;  // set the already_drawn to be TRUE, so this team won't get drawn again
 
 		ypos += headingHeight;
-		FillRGBA( xstart, ypos - 2, xend - xstart, 1, r, g, b, 255 );
+		FillScoreboardRect( xstart, ypos - 2, xend - xstart, 1, r, g, b, 255 );
 		ypos = DrawPlayers( ypos, rowHeight, textHeight, 10, team_info->name );
 	}
 
@@ -674,7 +699,7 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 
 		if(pl_info->thisplayer) // hey, it's me!
 		{
-			FillRGBABlend( xstart, contentY, xend - xstart, contentHeight,
+			FillScoreboardRect( xstart, contentY, xend - xstart, contentHeight,
 				255, 255, 255, isDead ? 7 : 15 );
 		}
 
@@ -684,7 +709,7 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 			if ( ( best_player == m_selectedPlayer && pl_info->m_nSteamID == m_selectedSteamId ) ||
 				( !m_selectedPlayer && m_pointerX >= xstart && m_pointerX < xend &&
 					m_pointerY >= contentY && m_pointerY < contentY + contentHeight ) )
-				FillRGBABlend( xstart + 1, contentY, xend - xstart - 2, contentHeight, 184, 112, 15, 92 );
+				FillScoreboardRect( xstart + 1, contentY, xend - xstart - 2, contentHeight, 184, 112, 15, 92 );
 		}
 
 		int nameX = NAME_POS_START() + nameoffset;
@@ -697,7 +722,7 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 			const int avatarR = g_PlayerExtraInfo[best_player].talking ? 80 : r;
 			const int avatarG = g_PlayerExtraInfo[best_player].talking ? 220 : g;
 			const int avatarB = g_PlayerExtraInfo[best_player].talking ? 90 : b;
-			FillRGBABlend( avatarX, avatarY, avatarSize, avatarSize,
+			FillScoreboardRect( avatarX, avatarY, avatarSize, avatarSize,
 				avatarR, avatarG, avatarB, isDead ? 35 : 70 );
 			CS16Steam_QueueAvatar( best_player, pl_info->m_nSteamID,
 				avatarX, avatarY, avatarSize, isDead ? 105 : 255, gHUD.m_flTime );

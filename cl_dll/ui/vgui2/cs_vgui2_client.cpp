@@ -21,6 +21,8 @@ extern "C" void CS16VGUI_SetMouseVisible(int visible);
 extern "C" void CS16VGUI_Print(const char* text);
 extern "C" void CS16VGUI_Trace(const char* stage);
 extern "C" void CS16VGUI_ScoreboardMousePressed(int x, int y, int rightButton);
+extern "C" void CS16VGUI_DrawBitmapCharacter(int x, int y, int ch, int r, int g, int b);
+extern "C" void CS16VGUI_FillHudRect(int x, int y, int wide, int tall, int r, int g, int b, int a);
 void CS16_MarkMenuEscapeHandled(void);
 
 namespace
@@ -48,6 +50,8 @@ enum
     MAX_HUD_TEXT_DRAWS = 2048,
     MAX_HUD_IMAGE_DRAWS = 64,
     MAX_HUD_RECT_DRAWS = 192,
+    MAX_SCOREBOARD_RECT_DRAWS = 112,
+    MAX_SCOREBOARD_CHARACTERS = 8192,
     MAX_HUD_OVERLAY_DRAWS = 8,
     MAX_HUD_AVATARS = 33,
     MAX_HUD_AVATAR_SIDE = 64,
@@ -65,6 +69,18 @@ struct HudImageDraw
 {
     int playerIndex;
     int x, y, size, alpha;
+};
+
+struct HudCharacterDraw
+{
+    int x, y;
+    int ch, r, g, b;
+};
+
+struct HudDrawRange
+{
+    int first = 0;
+    int end = 0;
 };
 
 struct HudRectDraw
@@ -337,6 +353,7 @@ public:
         m_hudImageDrawCount = 0;
         m_hudRectDrawCount = 0;
         m_hudOverlayRectDrawCount = m_hudOverlayTextDrawCount = 0;
+        ClearHudScoreboard();
         m_hudOverviewDraw.active = false;
         memset(m_hudAvatars, 0, sizeof(m_hudAvatars));
         m_previewTexture = 0;
@@ -398,6 +415,7 @@ public:
         m_hudRectDrawCount = 0;
         m_hudOverlayRectDrawCount = m_hudOverlayTextDrawCount = 0;
         m_hudOverviewDraw.active = false;
+        ClearHudScoreboard();
         if (m_hudVPanel && m_panel)
         {
             // IPanel::Repaint is what schedules IClientPanel::PaintTraverse.
@@ -407,6 +425,51 @@ public:
             if (m_surface)
                 m_surface->Invalidate(m_hudVPanel);
         }
+    }
+
+    bool BeginHudScoreboard()
+    {
+        if (!m_surface || !m_hudVPanel)
+            return false;
+
+        m_queueScoreboard = true;
+        m_scoreboardText.first = m_hudTextDrawCount;
+        m_scoreboardImages.first = m_hudImageDrawCount;
+        return true;
+    }
+
+    void EndHudScoreboard()
+    {
+        m_scoreboardText.end = m_hudTextDrawCount;
+        m_scoreboardImages.end = m_hudImageDrawCount;
+        m_queueScoreboard = false;
+    }
+
+    void ClearHudScoreboard()
+    {
+        m_scoreboardRectCount = m_scoreboardCharacterCount = 0;
+        m_scoreboardText = m_scoreboardImages = {};
+        m_queueScoreboard = false;
+    }
+
+    bool QueueScoreboardCharacter(int x, int y, int ch, int r, int g, int b)
+    {
+        if (!m_queueScoreboard)
+            return false;
+
+        if (m_scoreboardCharacterCount < MAX_SCOREBOARD_CHARACTERS)
+            m_scoreboardCharacters[m_scoreboardCharacterCount++] = {x, y, ch, r, g, b};
+        return true;
+    }
+
+    bool QueueScoreboardRect(int x, int y, int wide, int tall, int r, int g, int b, int a)
+    {
+        if (!m_queueScoreboard)
+            return false;
+
+        if (wide > 0 && tall > 0 && m_scoreboardRectCount < MAX_SCOREBOARD_RECT_DRAWS)
+            m_scoreboardRects[m_scoreboardRectCount++] = {x, y, wide, tall, r, g, b, a};
+        return true;
     }
 
     void SetHudAvatar(int playerIndex, unsigned long long steamId,
@@ -578,7 +641,8 @@ public:
         if (!m_surface || !m_hudVPanel ||
             (m_hudTextDrawCount == 0 && m_hudImageDrawCount == 0 &&
              m_hudRectDrawCount == 0 && !m_hudOverviewDraw.active &&
-             m_hudOverlayTextDrawCount == 0 && m_hudOverlayRectDrawCount == 0))
+             m_hudOverlayTextDrawCount == 0 && m_hudOverlayRectDrawCount == 0 &&
+             m_scoreboardRectCount == 0))
             return;
 
         m_surface->PushMakeCurrent(m_hudVPanel, false);
@@ -606,7 +670,39 @@ public:
             }
         }
         PaintHudRects(m_hudRectDraws, m_hudRectDrawCount);
-        for (int i = 0; i < m_hudImageDrawCount; ++i)
+        PaintHudImages(0, m_scoreboardImages.first);
+        PaintHudImages(m_scoreboardImages.end, m_hudImageDrawCount);
+        EnsureFonts();
+        PaintHudStrings(m_hudTextDraws, m_scoreboardText.first);
+        PaintHudStrings(m_hudTextDraws + m_scoreboardText.end,
+            m_hudTextDrawCount - m_scoreboardText.end);
+
+        // Paint the translucent table over the finished HUD, then its contents.
+        // GoldSrc's VGUI filled rectangles ignore alpha. Use the engine's
+        // blended fill here so the HUD remains visible through the table.
+        for (int i = 0; i < m_scoreboardRectCount; ++i)
+        {
+            const HudRectDraw& draw = m_scoreboardRects[i];
+            CS16VGUI_FillHudRect(draw.x, draw.y, draw.wide, draw.tall,
+                draw.r, draw.g, draw.b, draw.a);
+        }
+        PaintHudImages(m_scoreboardImages.first, m_scoreboardImages.end);
+        for (int i = 0; i < m_scoreboardCharacterCount; ++i)
+        {
+            const HudCharacterDraw& draw = m_scoreboardCharacters[i];
+            CS16VGUI_DrawBitmapCharacter(draw.x, draw.y, draw.ch, draw.r, draw.g, draw.b);
+        }
+        PaintHudStrings(m_hudTextDraws + m_scoreboardText.first,
+            m_scoreboardText.end - m_scoreboardText.first);
+
+        PaintHudRects(m_hudOverlayRectDraws, m_hudOverlayRectDrawCount);
+        PaintHudStrings(m_hudOverlayTextDraws, m_hudOverlayTextDrawCount);
+        m_surface->PopMakeCurrent(m_hudVPanel);
+    }
+
+    void PaintHudImages(int first, int end)
+    {
+        for (int i = first; i < end; ++i)
         {
             const HudImageDraw& draw = m_hudImageDraws[i];
             HudAvatar& avatar = m_hudAvatars[draw.playerIndex];
@@ -630,19 +726,6 @@ public:
             m_surface->DrawOutlinedRect(draw.x - 1, draw.y - 1,
                 draw.x + draw.size + 1, draw.y + draw.size + 1);
         }
-
-        EnsureFonts();
-        if (m_hudFont == vgui2::INVALID_FONT)
-        {
-            m_surface->PopMakeCurrent(m_hudVPanel);
-            return;
-        }
-        // VGUI batches glyphs, so flush the table text before covering it
-        // with the opaque player menu, then paint the menu text on top.
-        PaintHudStrings(m_hudTextDraws, m_hudTextDrawCount);
-        PaintHudRects(m_hudOverlayRectDraws, m_hudOverlayRectDrawCount);
-        PaintHudStrings(m_hudOverlayTextDraws, m_hudOverlayTextDrawCount);
-        m_surface->PopMakeCurrent(m_hudVPanel);
     }
 
     void PaintHudRects(const HudRectDraw* draws, int count)
@@ -658,6 +741,9 @@ public:
 
     void PaintHudStrings(const HudTextDraw* draws, int count)
     {
+        if (m_hudFont == vgui2::INVALID_FONT)
+            return;
+
         for (int i = 0; i < count; ++i)
         {
             const HudTextDraw& draw = draws[i];
@@ -2317,6 +2403,12 @@ private:
     unsigned char m_previewPixels[256 * 256 * 4];
     int m_hudRectDrawCount;
     HudRectDraw m_hudRectDraws[MAX_HUD_RECT_DRAWS];
+    bool m_queueScoreboard = false;
+    HudDrawRange m_scoreboardText, m_scoreboardImages;
+    int m_scoreboardRectCount = 0;
+    HudRectDraw m_scoreboardRects[MAX_SCOREBOARD_RECT_DRAWS];
+    int m_scoreboardCharacterCount = 0;
+    HudCharacterDraw m_scoreboardCharacters[MAX_SCOREBOARD_CHARACTERS];
     HudOverviewDraw m_hudOverviewDraw;
     int m_overviewTexture;
     int m_overviewWide, m_overviewTall;
@@ -2394,6 +2486,16 @@ public:
     void BeginHudTextFrame()
     {
         if (IsReady()) m_viewport.BeginHudTextFrame();
+    }
+    bool BeginHudScoreboard() { return IsReady() && m_viewport.BeginHudScoreboard(); }
+    void EndHudScoreboard() { m_viewport.EndHudScoreboard(); }
+    bool QueueScoreboardCharacter(int x, int y, int ch, int r, int g, int b)
+    {
+        return m_viewport.QueueScoreboardCharacter(x, y, ch, r, g, b);
+    }
+    bool QueueScoreboardRect(int x, int y, int wide, int tall, int r, int g, int b, int a)
+    {
+        return m_viewport.QueueScoreboardRect(x, y, wide, tall, r, g, b, a);
     }
     void SetHudAvatar(int playerIndex, unsigned long long steamId,
         const unsigned char* rgba, int wide, int tall)
@@ -2494,6 +2596,26 @@ extern "C" int CS16VGUI2_GetCursorPosition(int* x, int* y)
 extern "C" void CS16VGUI2_BeginHudTextFrame(void)
 {
     g_clientVGUI.BeginHudTextFrame();
+}
+
+extern "C" int CS16VGUI2_BeginHudScoreboard(void)
+{
+    return g_clientVGUI.BeginHudScoreboard();
+}
+
+extern "C" void CS16VGUI2_EndHudScoreboard(void)
+{
+    g_clientVGUI.EndHudScoreboard();
+}
+
+extern "C" int CS16VGUI2_QueueScoreboardCharacter(int x, int y, int ch, int r, int g, int b)
+{
+    return g_clientVGUI.QueueScoreboardCharacter(x, y, ch, r, g, b);
+}
+
+extern "C" int CS16VGUI2_QueueScoreboardRect(int x, int y, int wide, int tall, int r, int g, int b, int a)
+{
+    return g_clientVGUI.QueueScoreboardRect(x, y, wide, tall, r, g, b, a);
 }
 
 extern "C" void CS16VGUI2_SetHudAvatar(int playerIndex,

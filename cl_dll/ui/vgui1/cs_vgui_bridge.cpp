@@ -989,6 +989,16 @@ extern "C" void CS16VGUI_ScoreboardMousePressed(int x, int y, int rightButton)
     gHUD.m_Scoreboard.PlayerMenuClick(x, y, rightButton != 0);
 }
 
+extern "C" void CS16VGUI_DrawBitmapCharacter(int x, int y, int ch, int r, int g, int b)
+{
+    gEngfuncs.pfnDrawCharacter(x, y, ch, r, g, b);
+}
+
+extern "C" void CS16VGUI_FillHudRect(int x, int y, int wide, int tall, int r, int g, int b, int a)
+{
+    FillRGBABlend(x, y, wide, tall, r, g, b, a);
+}
+
 extern "C" void CS16VGUI_Print(const char* text)
 {
     if (text && gEngfuncs.Con_Printf)

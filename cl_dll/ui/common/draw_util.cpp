@@ -336,10 +336,14 @@ static int DrawLegacyString(int x, int y, int maxX, const char* legacy,
         }
 
         const unsigned char ch = (unsigned char)*p++;
-        if (maxX > 0 && x + gHUD.GetCharWidth(ch) > maxX)
+        const int width = gHUD.GetCharWidth(ch);
+        if (maxX > 0 && x + width > maxX)
             break;
 
-        x += gEngfuncs.pfnDrawCharacter(x, y, ch, r, g, b);
+        if (CS16VGUI2_QueueScoreboardCharacter(x, y, ch, r, g, b))
+            x += width;
+        else
+            x += gEngfuncs.pfnDrawCharacter(x, y, ch, r, g, b);
     }
 
     return x;

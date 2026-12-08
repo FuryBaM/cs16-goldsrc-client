@@ -27,6 +27,11 @@ void CS16VGUI2_SetTeam(int team);
 void CS16VGUI2_SetLegacyCursorVisible(int visible, int scoreboard);
 int CS16VGUI2_GetCursorPosition(int* x, int* y);
 void CS16VGUI2_BeginHudTextFrame(void);
+int CS16VGUI2_BeginHudScoreboard(void);
+void CS16VGUI2_EndHudScoreboard(void);
+int CS16VGUI2_QueueScoreboardCharacter(int x, int y, int ch, int r, int g, int b);
+int CS16VGUI2_QueueScoreboardRect(int x, int y, int wide, int tall,
+    int r, int g, int b, int a);
 void CS16VGUI2_SetHudAvatar(int playerIndex, unsigned long long steamId,
     const unsigned char* rgba, int wide, int tall);
 void CS16VGUI2_DrawHudAvatar(int playerIndex, int x, int y, int size, int alpha);
