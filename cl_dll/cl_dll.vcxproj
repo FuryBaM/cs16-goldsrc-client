@@ -48,6 +48,7 @@
     <ClCompile Include="..\pm_shared\pm_shared.cpp" />
     <ClCompile Include="..\public\interface.cpp" />
     <ClCompile Include="ammo.cpp" />
+    <ClCompile Include="hud\crosshair_profile.cpp" />
     <ClCompile Include="ammohistory.cpp" />
     <ClCompile Include="ammo_secondary.cpp" />
     <ClCompile Include="battery.cpp" />
@@ -159,6 +160,7 @@
     <ClInclude Include="..\pm_shared\pm_movevars.h" />
     <ClInclude Include="..\pm_shared\pm_shared.h" />
     <ClInclude Include="ammo.h" />
+    <ClInclude Include="hud\crosshair_profile.h" />
     <ClInclude Include="ammohistory.h" />
     <ClInclude Include="camera.h" />
     <ClInclude Include="cl_dll.h" />

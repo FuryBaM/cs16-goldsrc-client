@@ -343,6 +343,19 @@ cl_recoil_crosshair_scale 0  // 0 = never moves (default), 1 = follows the recoi
 cl_dynamiccrosshair 1        // unrelated: the classic spread-driven gap
 ```
 
+Import a CS:GO or CS2 crosshair code from the console. The imported profile is
+saved in the client configuration. Export prints a current-format CS2 code,
+and reset returns to the standard CS 1.6 crosshair.
+
+```cfg
+crosshair_import CSGO-wAD3c-ykt5L-zvZ98-vBisR-6sWPA
+crosshair_export
+crosshair_reset
+```
+
+The imported profile uses CS 1.6 weapon spread and recoil. Older CS:GO styles
+are converted to the corresponding CS2 styles.
+
 ### Radar
 
 ```cfg

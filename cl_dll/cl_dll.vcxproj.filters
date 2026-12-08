@@ -99,6 +99,9 @@
     <ClCompile Include="ammo.cpp">
       <Filter>Исходные файлы\cl_dll</Filter>
     </ClCompile>
+    <ClCompile Include="hud\crosshair_profile.cpp">
+      <Filter>Исходные файлы\cl_dll</Filter>
+    </ClCompile>
     <ClCompile Include="ammo_secondary.cpp">
       <Filter>Исходные файлы\cl_dll</Filter>
     </ClCompile>
@@ -483,6 +486,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ammo.h">
+      <Filter>Файлы заголовков\cl_dll</Filter>
+    </ClInclude>
+    <ClInclude Include="hud\crosshair_profile.h">
       <Filter>Файлы заголовков\cl_dll</Filter>
     </ClInclude>
     <ClInclude Include="ammohistory.h">

@@ -32,6 +32,7 @@
 #include "draw_util.h"
 #include "triangleapi.h"
 #include "weapontype.h"
+#include "hud/crosshair_profile.h"
 
 #ifndef M_PI
 #define M_PI		3.14159265358979323846	// matches value in gcc v2 math.h
@@ -328,6 +329,7 @@ int CHudAmmo::Init(void)
 	m_bAdditive = true;
 	m_iCrosshairScaleBase = -1;
 	m_bDrawCrosshair = true;
+	CS16Crosshair_Init();
 
 	gWR.Init();
 	gHR.Init();
@@ -1603,7 +1605,7 @@ void CHudAmmo::DrawCrosshairPadding(int _pad, int _x0, int _y0, int _x1, int _y1
 	DrawUtils::Draw2DQuad(x1, y0, x1 + pad, y1);             // right part
 }
 
-extern "C" bool V_RecoilCrosshairOffset(int w, int h, int& dx, int& dy)
+bool CS16Crosshair_RecoilOffset(int w, int h, float scale, int& dx, int& dy)
 {
 	dx = dy = 0;
 
@@ -1629,13 +1631,17 @@ extern "C" bool V_RecoilCrosshairOffset(int w, int h, int& dx, int& dy)
 
 	// 0 pins the crosshair to the centre of the screen, which is how the stock
 	// client behaves; any positive value lets it ride the recoil.
-	const float scale = cl_recoil_crosshair_scale->value;
 	if (scale <= 0.0f)
 		return false;
 
 	dx = (int)(sx * scale);
 	dy = (int)(sy * scale);
 	return true;
+}
+
+extern "C" bool V_RecoilCrosshairOffset(int w, int h, int& dx, int& dy)
+{
+	return CS16Crosshair_RecoilOffset(w, h, cl_recoil_crosshair_scale->value, dx, dy);
 }
 
 // helper: заливка прямоугольника цветом (TriAPI -> FillRGBA)
@@ -1758,7 +1764,7 @@ void CHudAmmo::DrawCrosshair()
 	if (g_iWeaponFlags & WPNSTATE_SHIELD_DRAWN)
 		return;
 
-	if (weaponid <= 30)
+	if (weaponid >= 1 && weaponid <= 30)
 	{
 		iDistance = Distances[weaponid - 1][0];
 		iDeltaDistance = Distances[weaponid - 1][1];
@@ -1769,8 +1775,9 @@ void CHudAmmo::DrawCrosshair()
 		iDeltaDistance = 3;
 	}
 
+	const int weaponGap = iDistance;
 	flags = GetWeaponAccuracyFlags(weaponid);
-	if (flags && m_pClDynamicCrosshair->value && !(gHUD.m_iHideHUDDisplay & 1))
+	if (flags && (m_pClDynamicCrosshair->value || CS16Crosshair_Active()) && !(gHUD.m_iHideHUDDisplay & 1))
 	{
 		if (g_iPlayerFlags & FL_ONGROUND || !(flags & ACCURACY_AIR))
 		{
@@ -1836,6 +1843,12 @@ void CHudAmmo::DrawCrosshair()
 
 	if (m_iAlpha > 255)
 		m_iAlpha = 255;
+
+	// Use the HUD visibility mask for the client-drawn weapon reticle.
+	const bool visible = !(gHUD.m_iHideHUDDisplay & (HIDEHUD_ALL | HIDEHUD_WEAPONS | HIDEHUD_CROSSHAIR));
+	if (CS16Crosshair_Draw(ScreenWidth, ScreenHeight, static_cast<float>(iDistance - weaponGap),
+		m_flCrosshairDistance - iDistance, weaponGap, visible))
+		return;
 
 	if (ScreenWidth != m_iCrosshairScaleBase)
 	{
