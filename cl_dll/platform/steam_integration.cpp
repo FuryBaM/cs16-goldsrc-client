@@ -22,7 +22,6 @@ typedef void (__cdecl* ClearRichPresenceFn)(void*);
 
 struct SteamApi
 {
-    HMODULE module;
     void* friends;
     void* utils;
     GetFriendAvatarFn getFriendAvatar;
@@ -37,7 +36,8 @@ struct SteamApi
 struct AvatarCache
 {
     unsigned long long steamId;
-    float nextRetry;
+    double nextRetry;
+    int image;
     int wide, tall;
     bool userInformationRequested;
     bool valid;
@@ -47,48 +47,156 @@ struct AvatarCache
 SteamApi g_steam;
 AvatarCache g_avatars[33];
 cvar_t* g_steamPresence = NULL;
+double g_nextApiRetry = 0.0;
 double g_nextPresenceUpdate = 0.0;
 char g_lastStatus[128];
 
 template <typename T>
-T SteamProc(const char* name)
+T SteamProc(HMODULE module, const char* name)
 {
-    return reinterpret_cast<T>(GetProcAddress(g_steam.module, name));
+    return module ? reinterpret_cast<T>(GetProcAddress(module, name)) : nullptr;
 }
 
-bool ResolveSteamApi()
+bool ResolveModernSteamApi(HMODULE module, SteamApi& api)
+{
+    SteamInterfaceFn getFriends = SteamProc<SteamInterfaceFn>(module, "SteamAPI_SteamFriends_v017");
+    SteamInterfaceFn getUtils = SteamProc<SteamInterfaceFn>(module, "SteamAPI_SteamUtils_v010");
+    if (!getFriends || !getUtils)
+        return false;
+
+    api.getFriendAvatar = SteamProc<GetFriendAvatarFn>(module,
+        "SteamAPI_ISteamFriends_GetMediumFriendAvatar");
+    if (!api.getFriendAvatar)
+        api.getFriendAvatar = SteamProc<GetFriendAvatarFn>(module,
+            "SteamAPI_ISteamFriends_GetSmallFriendAvatar");
+    api.requestUserInformation = SteamProc<RequestUserInformationFn>(module,
+        "SteamAPI_ISteamFriends_RequestUserInformation");
+    api.getImageSize = SteamProc<GetImageSizeFn>(module, "SteamAPI_ISteamUtils_GetImageSize");
+    api.getImageRGBA = SteamProc<GetImageRGBAFn>(module, "SteamAPI_ISteamUtils_GetImageRGBA");
+
+    if (!api.getFriendAvatar || !api.getImageSize || !api.getImageRGBA)
+        return false;
+
+    api.friends = getFriends();
+    api.utils = getUtils();
+    api.setRichPresence = SteamProc<SetRichPresenceFn>(module,
+        "SteamAPI_ISteamFriends_SetRichPresence");
+    api.clearRichPresence = SteamProc<ClearRichPresenceFn>(module,
+        "SteamAPI_ISteamFriends_ClearRichPresence");
+    return api.friends && api.utils;
+}
+
+// Steamworks SDK 1.23, Win32. The explicitly requested interfaces below
+// pin these vtable slots. SteamFriends013 takes CSteamID by value as 64 bits.
+template <typename T>
+T LegacySteamMethod(void* instance, int slot)
+{
+    return reinterpret_cast<T>((*static_cast<void***>(instance))[slot]);
+}
+
+constexpr int STEAM_CLIENT_012_GET_FRIENDS = 8;
+constexpr int STEAM_CLIENT_012_GET_UTILS = 9;
+constexpr int STEAM_FRIENDS_013_GET_MEDIUM_AVATAR = 28;
+constexpr int STEAM_FRIENDS_013_REQUEST_USER_INFORMATION = 30;
+constexpr int STEAM_UTILS_005_GET_IMAGE_SIZE = 5;
+constexpr int STEAM_UTILS_005_GET_IMAGE_RGBA = 6;
+
+int LegacyGetFriendAvatar(void* friends, unsigned long long steamId)
+{
+    using Method = int (__thiscall*)(void*, unsigned long long);
+    return LegacySteamMethod<Method>(friends, STEAM_FRIENDS_013_GET_MEDIUM_AVATAR)(friends, steamId);
+}
+
+bool LegacyRequestUserInformation(void* friends, unsigned long long steamId, bool nameOnly)
+{
+    using Method = bool (__thiscall*)(void*, unsigned long long, bool);
+    return LegacySteamMethod<Method>(friends, STEAM_FRIENDS_013_REQUEST_USER_INFORMATION)(
+        friends, steamId, nameOnly);
+}
+
+bool LegacyGetImageSize(void* utils, int image, unsigned int* wide, unsigned int* tall)
+{
+    using Method = bool (__thiscall*)(void*, int, unsigned int*, unsigned int*);
+    return LegacySteamMethod<Method>(utils, STEAM_UTILS_005_GET_IMAGE_SIZE)(utils, image, wide, tall);
+}
+
+bool LegacyGetImageRGBA(void* utils, int image, unsigned char* rgba, int bytes)
+{
+    using Method = bool (__thiscall*)(void*, int, unsigned char*, int);
+    return LegacySteamMethod<Method>(utils, STEAM_UTILS_005_GET_IMAGE_RGBA)(utils, image, rgba, bytes);
+}
+
+bool ResolveLegacySteamApi(HMODULE module, SteamApi& api)
+{
+    // The unversioned accessors identify the legacy Steam API. Keep waiting
+    // for the modern accessors if its Steam connection is still starting.
+    if (!GetProcAddress(module, "SteamFriends") || !GetProcAddress(module, "SteamUtils"))
+        return false;
+
+    using GetHandleFn = int (__cdecl*)();
+    using CreateInterfaceFn = void* (__cdecl*)(const char*, int*);
+    GetHandleFn getUser = SteamProc<GetHandleFn>(module, "SteamAPI_GetHSteamUser");
+    GetHandleFn getPipe = SteamProc<GetHandleFn>(module, "SteamAPI_GetHSteamPipe");
+    CreateInterfaceFn createInterface = SteamProc<CreateInterfaceFn>(
+        GetModuleHandleA("steamclient.dll"), "CreateInterface");
+    if (!getUser || !getPipe || !createInterface)
+        return false;
+
+    const int user = getUser();
+    const int pipe = getPipe();
+    if (!user || !pipe)
+        return false;
+
+    // Reuse the engine's connection and request the exact ABI by name.
+    void* client = createInterface("SteamClient012", nullptr);
+    if (!client)
+        return false;
+
+    using GetFriends = void* (__thiscall*)(void*, int, int, const char*);
+    using GetUtils = void* (__thiscall*)(void*, int, const char*);
+    api.friends = LegacySteamMethod<GetFriends>(client, STEAM_CLIENT_012_GET_FRIENDS)(
+        client, user, pipe, "SteamFriends013");
+    api.utils = LegacySteamMethod<GetUtils>(client, STEAM_CLIENT_012_GET_UTILS)(
+        client, pipe, "SteamUtils005");
+    if (!api.friends || !api.utils)
+        return false;
+
+    api.getFriendAvatar = LegacyGetFriendAvatar;
+    api.requestUserInformation = LegacyRequestUserInformation;
+    api.getImageSize = LegacyGetImageSize;
+    api.getImageRGBA = LegacyGetImageRGBA;
+    return true;
+}
+
+double SteamClock(double fallback)
+{
+    return gEngfuncs.GetAbsoluteTime ? gEngfuncs.GetAbsoluteTime() : fallback;
+}
+
+bool ResolveSteamApi(double now)
 {
     if (g_steam.ready)
         return true;
-
-    g_steam.module = GetModuleHandleA("steam_api.dll");
-    if (!g_steam.module)
+    if (now < g_nextApiRetry)
         return false;
 
-    SteamInterfaceFn getFriends = SteamProc<SteamInterfaceFn>("SteamAPI_SteamFriends_v017");
-    SteamInterfaceFn getUtils = SteamProc<SteamInterfaceFn>("SteamAPI_SteamUtils_v010");
-    g_steam.getFriendAvatar = SteamProc<GetFriendAvatarFn>(
-        "SteamAPI_ISteamFriends_GetMediumFriendAvatar");
-    if (!g_steam.getFriendAvatar)
-        g_steam.getFriendAvatar = SteamProc<GetFriendAvatarFn>(
-            "SteamAPI_ISteamFriends_GetSmallFriendAvatar");
-    g_steam.requestUserInformation = SteamProc<RequestUserInformationFn>(
-        "SteamAPI_ISteamFriends_RequestUserInformation");
-    g_steam.getImageSize = SteamProc<GetImageSizeFn>("SteamAPI_ISteamUtils_GetImageSize");
-    g_steam.getImageRGBA = SteamProc<GetImageRGBAFn>("SteamAPI_ISteamUtils_GetImageRGBA");
-    g_steam.setRichPresence = SteamProc<SetRichPresenceFn>(
-        "SteamAPI_ISteamFriends_SetRichPresence");
-    g_steam.clearRichPresence = SteamProc<ClearRichPresenceFn>(
-        "SteamAPI_ISteamFriends_ClearRichPresence");
+    g_nextApiRetry = now + 1.0;
 
-    if (!getFriends || !getUtils || !g_steam.getFriendAvatar ||
-        !g_steam.getImageSize || !g_steam.getImageRGBA)
+    HMODULE module = GetModuleHandleA("steam_api.dll");
+    if (!module)
         return false;
 
-    g_steam.friends = getFriends();
-    g_steam.utils = getUtils();
-    g_steam.ready = g_steam.friends != NULL && g_steam.utils != NULL;
-    return g_steam.ready;
+    SteamApi api{};
+    if (!ResolveModernSteamApi(module, api))
+    {
+        api = SteamApi{};
+        if (!ResolveLegacySteamApi(module, api))
+            return false;
+    }
+
+    api.ready = true;
+    g_steam = api;
+    return true;
 }
 
 const char* CurrentMapName()
@@ -108,6 +216,7 @@ void CS16Steam_Init(void)
     memset(&g_steam, 0, sizeof(g_steam));
     memset(g_avatars, 0, sizeof(g_avatars));
     g_lastStatus[0] = '\0';
+    g_nextApiRetry = 0.0;
     g_nextPresenceUpdate = 0.0;
     g_steamPresence = CVAR_CREATE("cl_steam_rich_presence", "1", FCVAR_ARCHIVE);
 }
@@ -115,7 +224,9 @@ void CS16Steam_Init(void)
 void CS16Steam_QueueAvatar(int playerIndex, unsigned long long steamId,
     int x, int y, int size, int alpha, float time)
 {
-    if (playerIndex <= 0 || playerIndex >= 33 || steamId == 0 ||
+    const bool individualAccount = ((steamId >> 52) & 0xf) == 1 &&
+        static_cast<unsigned int>(steamId) != 0;
+    if (playerIndex <= 0 || playerIndex >= 33 || !individualAccount ||
         !CS16VGUI2_IsViewportReady())
         return;
 
@@ -126,21 +237,23 @@ void CS16Steam_QueueAvatar(int playerIndex, unsigned long long steamId,
         avatar.steamId = steamId;
     }
 
-    if (!avatar.valid && time >= avatar.nextRetry && ResolveSteamApi())
+    // The HUD clock can restart when changing maps while Steam is still
+    // fetching this player's avatar.
+    const double now = SteamClock(time);
+    if (now >= avatar.nextRetry && ResolveSteamApi(now))
     {
-        // Steam may not have persona data for players outside the friends list.
+        bool waitingForPersona = false;
         if (!avatar.userInformationRequested && g_steam.requestUserInformation)
         {
-            g_steam.requestUserInformation(g_steam.friends, steamId, false);
+            waitingForPersona = g_steam.requestUserInformation(g_steam.friends, steamId, false);
             avatar.userInformationRequested = true;
         }
 
-        const int image = g_steam.getFriendAvatar(g_steam.friends, steamId);
-        if (image <= 0)
-        {
-            avatar.nextRetry = time + 1.0f;
-        }
-        else
+        const int image = waitingForPersona ? 0 : g_steam.getFriendAvatar(g_steam.friends, steamId);
+        // Legacy Steam can return its question-mark image before the profile
+        // image arrives. Recheck the handle without decoding the same image.
+        avatar.nextRetry = now + (image > 0 ? 5.0 : 1.0);
+        if (image > 0 && image != avatar.image)
         {
             unsigned int wide = 0, tall = 0;
             if (g_steam.getImageSize(g_steam.utils, image, &wide, &tall) &&
@@ -150,13 +263,14 @@ void CS16Steam_QueueAvatar(int playerIndex, unsigned long long steamId,
             {
                 avatar.wide = static_cast<int>(wide);
                 avatar.tall = static_cast<int>(tall);
+                avatar.image = image;
                 avatar.valid = true;
                 CS16VGUI2_SetHudAvatar(playerIndex, steamId, avatar.rgba,
                     avatar.wide, avatar.tall);
             }
             else
             {
-                avatar.nextRetry = time + 2.0f;
+                avatar.nextRetry = now + 2.0;
             }
         }
     }
@@ -168,7 +282,7 @@ void CS16Steam_QueueAvatar(int playerIndex, unsigned long long steamId,
 void CS16Steam_Frame(double time)
 {
     if (!g_steamPresence || g_steamPresence->value == 0.0f ||
-        time < g_nextPresenceUpdate || !ResolveSteamApi() ||
+        time < g_nextPresenceUpdate || !ResolveSteamApi(SteamClock(time)) ||
         !g_steam.setRichPresence)
         return;
 
