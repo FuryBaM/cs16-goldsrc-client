@@ -261,11 +261,15 @@ cs_vgui_buy                  // open the buy menu
 cs_vgui_hide                 // close the active VGUI panel
 cs_vgui2_status              // print VGUI2 interface status
 cs_vgui_reload_commandmenu   // reload commandmenu.txt
+inspect                      // play the current weapon model's inspect sequence, if present
 cs_test_centertext           // test the centered text HUD layer
 cs_test_centertext #Cant_buy 90  // replay a localized message with arguments
 cs_localize_status Cant_buy  // list loaded resource files, resolve one token
 cs_localize_reload           // re-read resource/*.txt
 ```
+
+Bind weapon inspect with `bind "f" "inspect"`. Reloading, firing, or switching
+weapons interrupts the animation.
 
 Disable the new viewport and use classic text menus:
 

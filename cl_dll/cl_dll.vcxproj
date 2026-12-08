@@ -63,6 +63,7 @@
     </ClCompile>
     <ClCompile Include="ui\vgui1\cs_vgui_viewport.cpp" />
     <ClCompile Include="com_weapons.cpp" />
+    <ClCompile Include="weapon_inspect.cpp" />
     <ClCompile Include="cs_wpn\cs_weapons.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">false</ExcludedFromBuild>
     </ClCompile>
@@ -168,6 +169,7 @@
     <ClInclude Include="ui\common\hud_style.h" />
     <ClInclude Include="ui\common\menu_preview.h" />
     <ClInclude Include="com_weapons.h" />
+    <ClInclude Include="weapon_inspect.h" />
     <ClInclude Include="csprite.h" />
     <ClInclude Include="demo.h" />
     <ClInclude Include="ui\common\draw_util.h" />

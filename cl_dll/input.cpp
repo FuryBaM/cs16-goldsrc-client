@@ -22,6 +22,7 @@ extern "C"
 #include "Exports.h"
 #include "cs_vgui.h"
 #include "keydefs.h"
+#include "weapon_inspect.h"
 #include "platform/steam_integration.h"
 #include "platform/discord_rpc.h"
 
@@ -775,6 +776,10 @@ void CL_DLLEXPORT CL_CreateMove ( float frametime, struct usercmd_s *cmd, int ac
 	// set button and flag bits
 	//
 	cmd->buttons = CL_ButtonBits( 1 );
+	if (!active || cmd->weaponselect || (cmd->buttons & (IN_ATTACK | IN_ATTACK2)))
+		CS16WeaponInspect_Cancel();
+	else if (cmd->buttons & IN_RELOAD)
+		CS16WeaponInspect_InterruptForReload();
 
 	// If they're in a modal dialog, ignore the attack button.
 	if(GetClientVoiceMgr()->IsInSquelchMode())
@@ -1003,6 +1008,7 @@ void InitInput (void)
 	gEngfuncs.pfnAddCommand ("-duck", IN_DuckUp);
 	gEngfuncs.pfnAddCommand ("+reload", IN_ReloadDown);
 	gEngfuncs.pfnAddCommand ("-reload", IN_ReloadUp);
+	CS16WeaponInspect_Register();
 	gEngfuncs.pfnAddCommand ("+alt1", IN_Alt1Down);
 	gEngfuncs.pfnAddCommand ("-alt1", IN_Alt1Up);
 	gEngfuncs.pfnAddCommand ("+score", IN_ScoreDown);

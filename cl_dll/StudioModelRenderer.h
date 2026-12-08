@@ -22,6 +22,8 @@
 #include "studio.h"
 #include "com_model.h"
 
+struct CS16WeaponInspectPose;
+
 class CStudioModelRenderer
 {
 public:
@@ -58,6 +60,8 @@ public:
 	virtual void StudioSetShadowSprite(int idx);
 	void StudioDrawShadow(Vector origin, float scale);
 
+private:
+	void StudioSetupBones(const CS16WeaponInspectPose& inspect);
 
 public:
 	double m_clTime;

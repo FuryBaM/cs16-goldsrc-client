@@ -41,6 +41,7 @@
 #include "pm_defs.h"
 
 #include "com_weapons.h"
+#include "weapon_inspect.h"
 #if defined(_WIN32)
 #include <windows.h>
 #endif
@@ -683,6 +684,11 @@ float CStudioModelRenderer::StudioEstimateFrame(mstudioseqdesc_t *pseqdesc)
 
 void CStudioModelRenderer::StudioSetupBones(void)
 {
+	StudioSetupBones({});
+}
+
+void CStudioModelRenderer::StudioSetupBones(const CS16WeaponInspectPose& inspect)
+{
 	int i;
 	double f;
 
@@ -701,13 +707,18 @@ void CStudioModelRenderer::StudioSetupBones(void)
 	static float pos4[MAXSTUDIOBONES][3];
 	static vec4_t q4[MAXSTUDIOBONES];
 
-	if( m_pCurrentEntity->curstate.sequence >= m_pStudioHeader->numseq
-		|| m_pCurrentEntity->curstate.sequence < 0 )
-		m_pCurrentEntity->curstate.sequence = 0;
+	int sequence = inspect.sequence;
+	const bool inspecting = sequence >= 0;
+	if (!inspecting)
+	{
+		if (m_pCurrentEntity->curstate.sequence >= m_pStudioHeader->numseq ||
+			m_pCurrentEntity->curstate.sequence < 0)
+			m_pCurrentEntity->curstate.sequence = 0;
+		sequence = m_pCurrentEntity->curstate.sequence;
+	}
+	pseqdesc = (mstudioseqdesc_t *)((byte *)m_pStudioHeader + m_pStudioHeader->seqindex) + sequence;
 
-	pseqdesc = (mstudioseqdesc_t *)((byte *)m_pStudioHeader + m_pStudioHeader->seqindex) + m_pCurrentEntity->curstate.sequence;
-
-	f = StudioEstimateFrame(pseqdesc);
+	f = inspecting ? inspect.frame : StudioEstimateFrame(pseqdesc);
 	panim = StudioGetAnim(m_pRenderModel, pseqdesc);
 
 	StudioCalcRotations(pos, q, pseqdesc, panim, f);
@@ -741,7 +752,7 @@ void CStudioModelRenderer::StudioSetupBones(void)
 		}
 	}
 
-	if (m_fDoInterp && m_pCurrentEntity->latched.sequencetime && (m_pCurrentEntity->latched.sequencetime + 0.2 > m_clTime) && (m_pCurrentEntity->latched.prevsequence < m_pStudioHeader->numseq))
+	if (!inspecting && m_fDoInterp && m_pCurrentEntity->latched.sequencetime && (m_pCurrentEntity->latched.sequencetime + 0.2 > m_clTime) && (m_pCurrentEntity->latched.prevsequence < m_pStudioHeader->numseq))
 	{
 		static float pos1b[MAXSTUDIOBONES][3];
 		static vec4_t q1b[MAXSTUDIOBONES];
@@ -779,7 +790,7 @@ void CStudioModelRenderer::StudioSetupBones(void)
 		s = 1.0 - (m_clTime - m_pCurrentEntity->latched.sequencetime) / 0.2;
 		StudioSlerpBones(q, pos, q1b, pos1b, s);
 	}
-	else
+	else if (!inspecting)
 	{
 		m_pCurrentEntity->latched.prevframe = f;
 	}
@@ -801,6 +812,20 @@ void CStudioModelRenderer::StudioSetupBones(void)
 			memcpy(pos[i], pos2[i], sizeof( pos[i]));
 			memcpy(q[i], q2[i], sizeof( q[i]));
 		}
+	}
+
+	// Keep the last rendered inspect pose while normal weapon animation
+	// advances independently underneath the transition.
+	static float inspectPosition[MAXSTUDIOBONES][3];
+	static vec4_t inspectRotation[MAXSTUDIOBONES];
+	if (inspecting)
+	{
+		memcpy(inspectPosition, pos, m_pStudioHeader->numbones * sizeof(pos[0]));
+		memcpy(inspectRotation, q, m_pStudioHeader->numbones * sizeof(q[0]));
+	}
+	else if (inspect.blend > 0.0f)
+	{
+		StudioSlerpBones(q, pos, inspectRotation, inspectPosition, inspect.blend);
 	}
 
 	const bool hardware = IEngineStudio.IsHardware() != 0;
@@ -1017,7 +1042,16 @@ int CStudioModelRenderer::StudioDrawModel(int flags)
 	if (m_pCurrentEntity->curstate.movetype == MOVETYPE_FOLLOW)
 		StudioMergeBones(m_pRenderModel);
 	else
-		StudioSetupBones();
+	{
+		CS16WeaponInspectPose inspect;
+		// Apply the inspect pose only in the renderer. Predicted and server
+		// weapon sequences, timings and studio events keep their own state.
+		if ((flags & STUDIO_RENDER) &&
+			CS16WeaponInspect_Pose(m_pCurrentEntity, m_pStudioHeader, m_clTime, inspect))
+			StudioSetupBones(inspect);
+		else
+			StudioSetupBones();
+	}
 
 	StudioSaveBones();
 
