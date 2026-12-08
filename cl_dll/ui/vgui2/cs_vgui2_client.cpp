@@ -1,6 +1,7 @@
 #include "cs_vgui2.h"
 #include "cs_vgui2_client.h"
 #include "cs_vgui.h"
+#include "menu_preview.h"
 
 #include <vgui/IClientPanel.h>
 #include <vgui/Cursor.h>
@@ -357,6 +358,8 @@ public:
         m_hudOverviewDraw.active = false;
         memset(m_hudAvatars, 0, sizeof(m_hudAvatars));
         m_previewTexture = 0;
+        m_modelPreviewTexture = 0;
+        m_modelPreviewRevision = 0;
         m_loadedPreviewEntry = -1;
         m_logoTexture = 0;
         m_logoLoaded = false;
@@ -975,7 +978,13 @@ public:
         m_surface->UnlockCursor();
         m_surface->SetCursor(vgui2::dc_arrow);
         if (m_visible && m_input)
+        {
             UpdateHoveredEntry();
+            const bool enabled = CS16MenuPreview_Enabled() != 0;
+            if (HasModelPreviewToggle() && (enabled || enabled != m_previewEnabled))
+                Repaint();
+            m_previewEnabled = enabled;
+        }
     }
 
     void PerformApplySchemeSettings() override {}
@@ -1046,6 +1055,9 @@ public:
             m_surface->DrawOutlinedRect(x0, y0, x1, y1);
         }
         DrawInformationPanel(left, top);
+        if (HasModelPreviewToggle())
+            DrawPreviewToggle(left, top);
+        m_surface->DrawFlushText();
         m_surface->PopMakeCurrent(m_vpanel);
     }
 
@@ -1529,6 +1541,19 @@ private:
         int x = 0;
         int y = 0;
         m_input->GetCursorPos(x, y);
+        if (HasModelPreviewToggle())
+        {
+            int left, top;
+            GetMenuOrigin(left, top);
+            const auto toggle = PreviewToggleBounds(left, top);
+            if (x >= toggle.x && x < toggle.x + toggle.wide &&
+                y >= toggle.y && y < toggle.y + toggle.tall)
+            {
+                CS16MenuPreview_Toggle();
+                Repaint();
+                return;
+            }
+        }
         const int index = EntryIndexAt(x, y);
         if (index >= 0 && index < m_entryCount)
             Execute(index);
@@ -2208,10 +2233,66 @@ private:
             255, 165, 35, 255);
     }
 
+    bool HasModelPreviewToggle() const
+    {
+        return (m_currentMenu == CS_MENU_TEAM && m_mapInfoAvailable) ||
+            (m_infoPanelAvailable &&
+                (m_currentMenu == CS_MENU_CLASS_T || m_currentMenu == CS_MENU_CLASS_CT || IsBuySubmenu()));
+    }
+
+    Decoration PreviewToggleBounds(int left, int top) const
+    {
+        const int x = ScaleX(min(left + m_rootWide, 620) - 122);
+        const int y = ScaleY(top + 28);
+        return {x, y, ScaleX(110), ScaleY(22)};
+    }
+
+    void DrawPreviewToggle(int left, int top)
+    {
+        const auto bounds = PreviewToggleBounds(left, top);
+        const bool enabled = CS16MenuPreview_Enabled() != 0;
+        if (enabled)
+        {
+            m_surface->DrawSetColor(120, 65, 0, 115);
+            m_surface->DrawFilledRect(bounds.x, bounds.y,
+                bounds.x + bounds.wide, bounds.y + bounds.tall);
+        }
+        m_surface->DrawSetColor(188, 112, 0, 170);
+        m_surface->DrawOutlinedRect(bounds.x, bounds.y,
+            bounds.x + bounds.wide, bounds.y + bounds.tall);
+        DrawText(bounds.x + ScaleX(6),
+            bounds.y + (bounds.tall - m_surface->GetFontTall(m_infoFont)) / 2,
+            enabled ? "3D PREVIEW: ON" : "3D PREVIEW: OFF", m_infoFont, 255, 185, 55, 255);
+    }
+
+    bool DrawModelPreview(const MenuEntry& entry, int x0, int y0, int x1, int y1)
+    {
+        unsigned revision;
+        const auto* frame = CS16MenuPreview_Frame(entry.command, entry.fieldName,
+            x1 - x0, y1 - y0, &revision);
+        if (!frame)
+            return false;
+        // Finish queued menu glyphs before changing the surface texture.
+        m_surface->DrawFlushText();
+        if (!m_modelPreviewTexture)
+            m_modelPreviewTexture = m_surface->CreateNewTextureID(true);
+        if (!m_modelPreviewTexture)
+            return false;
+        if (m_modelPreviewRevision != revision)
+        {
+            m_surface->DrawSetTextureRGBA(m_modelPreviewTexture, frame,
+                CS16_MENU_PREVIEW_SIZE, CS16_MENU_PREVIEW_SIZE, 1, true);
+            m_modelPreviewRevision = revision;
+        }
+        m_surface->DrawSetColor(255, 255, 255, 255);
+        m_surface->DrawSetTexture(m_modelPreviewTexture);
+        m_surface->DrawTexturedRect(x0, y0, x1, y1);
+        return true;
+    }
+
     void DrawInformationPanel(int left, int top)
     {
-        if (m_currentMenu == CS_MENU_TEAM && m_mapInfoAvailable &&
-            m_mapDescription[0])
+        if (m_currentMenu == CS_MENU_TEAM && m_mapInfoAvailable)
         {
             const int x0 = ScaleX(left + m_mapInfoX);
             const int y0 = ScaleY(top + m_mapInfoY);
@@ -2222,9 +2303,15 @@ private:
             const int scrollWide = ScaleX(16);
             m_surface->DrawOutlinedRect(x1 - scrollWide, y0,
                 x1, y1);
-            DrawWrappedText(x0 + ScaleX(3), y0 + ScaleY(3),
-                x1 - x0 - scrollWide - ScaleX(6), y1 - ScaleY(3), m_mapDescription,
-                230, 180, 90, 255);
+            const int id = m_selectedEntry >= 0 ? m_selectedEntry : 0;
+            int textTop = y0 + ScaleY(3);
+            if (id < m_entryCount && DrawModelPreview(m_entries[id],
+                x0, textTop, x1 - scrollWide, y0 + (y1 - y0) / 2))
+                textTop = y0 + (y1 - y0) / 2 + ScaleY(3);
+            if (m_mapDescription[0])
+                DrawWrappedText(x0 + ScaleX(3), textTop,
+                    x1 - x0 - scrollWide - ScaleX(6), y1 - ScaleY(3), m_mapDescription,
+                    230, 180, 90, 255);
             return;
         }
         if (!m_infoPanelAvailable)
@@ -2271,7 +2358,8 @@ private:
 
         int imageX = boxX0 + (boxX1 - boxX0 - drawWide) / 2;
         int imageY = boxY0 + (boxY1 - boxY0 - drawTall) / 2;
-        if (m_previewTexture && drawWide > 0 && drawTall > 0)
+        if (!DrawModelPreview(m_entries[entryIndex], boxX0, boxY0, boxX1, boxY1) &&
+            m_previewTexture && drawWide > 0 && drawTall > 0)
         {
             m_surface->DrawSetColor(255, 255, 255, 255);
             m_surface->DrawSetTexture(m_previewTexture);
@@ -2394,6 +2482,9 @@ private:
     int m_buyLayoutScreenWide, m_buyListGrowth;
     int m_mapInfoX, m_mapInfoY, m_mapInfoWide, m_mapInfoTall;
     int m_previewTexture;
+    int m_modelPreviewTexture = 0;
+    unsigned m_modelPreviewRevision = 0;
+    bool m_previewEnabled = false;
     int m_loadedPreviewEntry;
     int m_previewWide, m_previewTall;
     int m_logoTexture;

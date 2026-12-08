@@ -54,6 +54,7 @@
     <ClCompile Include="cdll_int.cpp" />
     <ClCompile Include="ui\common\cs_localize.cpp" />
     <ClCompile Include="ui\common\hud_style.cpp" />
+    <ClCompile Include="ui\common\menu_preview.cpp" />
     <ClCompile Include="ui\vgui1\cs_vgui_bridge.cpp" />
     <ClCompile Include="ui\vgui2\cs_vgui2.cpp" />
     <ClCompile Include="ui\vgui2\cs_vgui2_client.cpp">
@@ -165,6 +166,7 @@
     <ClInclude Include="ui\vgui2\cs_vgui2_client.h" />
     <ClInclude Include="ui\common\cs_localize.h" />
     <ClInclude Include="ui\common\hud_style.h" />
+    <ClInclude Include="ui\common\menu_preview.h" />
     <ClInclude Include="com_weapons.h" />
     <ClInclude Include="csprite.h" />
     <ClInclude Include="demo.h" />

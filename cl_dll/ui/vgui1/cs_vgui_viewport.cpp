@@ -17,6 +17,7 @@
 #include <VGUI_Scheme.h>
 #include <VGUI_TextPanel.h>
 #include "cs_vgui.h"
+#include "menu_preview.h"
 #include "vgui_loadtga.h"
 #include <windows.h>
 #include <math.h>
@@ -324,6 +325,25 @@ protected:
         const int frameTall = min(tall, LayoutValue(196));
         drawSetColor(188, 112, 0, 105);
         drawOutlinedRect(0, 0, wide, frameTall);
+        unsigned revision;
+        const auto* frame = m_choice
+            ? CS16MenuPreview_Frame("joinclass", m_choice->image, wide, frameTall, &revision) : nullptr;
+        if (frame)
+        {
+            if (!m_modelTexture)
+                m_modelTexture = ++g_nextMenuTexture;
+            if (m_modelRevision != revision)
+            {
+                drawSetTextureRGBA(m_modelTexture, reinterpret_cast<const char*>(frame),
+                    CS16_MENU_PREVIEW_SIZE, CS16_MENU_PREVIEW_SIZE);
+                m_modelRevision = revision;
+            }
+            drawSetColor(255, 255, 255, 0);
+            drawSetTexture(m_modelTexture);
+            drawTexturedRect(0, 0, wide, frameTall);
+            repaint();
+            return;
+        }
         if (m_imageWide <= 0 || m_imageTall <= 0)
             return;
 
@@ -346,6 +366,8 @@ protected:
 private:
     vgui::TextPanel* m_description;
     int m_texture;
+    int m_modelTexture = 0;
+    unsigned m_modelRevision = 0;
     const ClassChoice* m_choice = nullptr;
     int m_imageWide = 0;
     int m_imageTall = 0;
@@ -362,10 +384,16 @@ public:
         setVisible(false);
     }
 
-    void ShowImage(vgui::BitmapTGA* image)
+    void ShowImage(vgui::BitmapTGA* image, const char* command)
     {
+        m_command = command;
         if (!image)
+        {
+            m_currentImage = nullptr;
+            setVisible(true);
+            repaint();
             return;
+        }
 
         if (m_currentImage == image && isVisible())
             return;
@@ -392,6 +420,26 @@ public:
 protected:
     void paintBackground() override
     {
+        int wide = 0, tall = 0;
+        getPaintSize(wide, tall);
+        tall = min(tall, LayoutValue(196));
+        unsigned revision;
+        if (const auto* frame = CS16MenuPreview_Frame(m_command, nullptr, wide, tall, &revision))
+        {
+            if (!m_modelTexture)
+                m_modelTexture = ++g_nextMenuTexture;
+            if (m_modelRevision != revision)
+            {
+                drawSetTextureRGBA(m_modelTexture, reinterpret_cast<const char*>(frame),
+                    CS16_MENU_PREVIEW_SIZE, CS16_MENU_PREVIEW_SIZE);
+                m_modelRevision = revision;
+            }
+            drawSetColor(255, 255, 255, 0);
+            drawSetTexture(m_modelTexture);
+            drawTexturedRect(0, 0, wide, tall);
+            repaint();
+            return;
+        }
         // Steam's VGUI1 ImagePanel implementation does not reliably paint an
         // image assigned after the panel has been attached to this custom
         // viewport.  Paint the BitmapTGA explicitly; this is the same path
@@ -403,6 +451,9 @@ protected:
 
 private:
     vgui::BitmapTGA* m_currentImage;
+    const char* m_command = nullptr;
+    int m_modelTexture = 0;
+    unsigned m_modelRevision = 0;
 };
 
 class CMenuActionSignal final : public vgui::ActionSignal
@@ -468,8 +519,10 @@ public:
 
     bool HasPreview() const
     {
-        return m_previewPanel && m_previewPath[0];
+        return m_previewPanel && (m_previewPath[0] || m_command);
     }
+
+    void SetCommand(const char* command) { m_command = command; }
 
     void ShowPreview(bool refresh = false)
     {
@@ -481,10 +534,10 @@ public:
         if (!HasPreview())
             return;
 
-        if (!m_previewImage)
+        if (!m_previewImage && m_previewPath[0])
             m_previewImage = vgui_LoadTGA(m_previewPath);
-        if (m_previewImage)
-            m_previewPanel->ShowImage(m_previewImage);
+        if (m_previewImage || CS16MenuPreview_Enabled() || !m_previewPath[0])
+            m_previewPanel->ShowImage(m_previewImage, m_command);
     }
 
     void cursorMoved(int, int, vgui::Panel*) override
@@ -569,6 +622,17 @@ private:
     bool m_hovered;
     bool m_alignLeft;
     char m_previewPath[128];
+    const char* m_command = nullptr;
+};
+
+class CPreviewToggleSignal final : public vgui::ActionSignal
+{
+public:
+    void actionPerformed(vgui::Panel* panel) override
+    {
+        CS16MenuPreview_Toggle();
+        panel->repaintParent();
+    }
 };
 
 static void RemoveButtonAccelerators(char* text)
@@ -790,10 +854,35 @@ protected:
         button->AlignLabel(false);
         button->setFont(MenuButtonFont());
         button->setFgColor(VELARON_ACCENT_R, VELARON_ACCENT_G, VELARON_ACCENT_B, 0);
+        button->SetCommand(command);
         button->addActionSignal(new CMenuActionSignal(viewport, command, targetMenu));
         if (m_buttonCount < (int)(sizeof(m_buttons) / sizeof(m_buttons[0])))
             m_buttons[m_buttonCount++] = button;
         return button;
+    }
+
+    void AddPreviewToggle()
+    {
+        int wide, tall;
+        getSize(wide, tall);
+        m_previewToggle = new CCSMenuButton("3D PREVIEW: OFF",
+            wide - LayoutValue(122), LayoutValue(28), LayoutValue(110), LayoutValue(22));
+        m_previewToggle->setParent(this);
+        m_previewToggle->setFont(MenuInfoFont());
+        m_previewToggle->AlignLabel(true);
+        m_previewToggle->setFgColor(255, 185, 55, 0);
+        m_previewToggle->addActionSignal(new CPreviewToggleSignal());
+    }
+
+    void AddTeamPreview()
+    {
+        if (!m_briefing)
+            return;
+        const auto& frame = m_briefingFrame;
+        m_preview->setBounds(frame.x, frame.y, frame.wide, frame.tall / 2);
+        for (int i = 0; i < m_buttonCount; ++i)
+            m_buttons[i]->SetPreview(m_preview, nullptr);
+        m_buttons[0]->ShowPreview();
     }
 
     void AddClassChoices(CCSViewport* viewport, const ClassChoice* choices)
@@ -987,6 +1076,21 @@ protected:
     }
     void paintBackground() override
     {
+        const bool enabled = CS16MenuPreview_Enabled() != 0;
+        if (m_previewToggle && enabled != m_previewEnabled)
+        {
+            const char* label = enabled ? "3D PREVIEW: ON" : "3D PREVIEW: OFF";
+            m_previewToggle->setText(static_cast<int>(strlen(label)) + 1, label);
+            m_previewEnabled = enabled;
+            if (m_briefing)
+            {
+                const auto& frame = m_briefingFrame;
+                const int margin = LayoutValue(7);
+                const int inset = enabled ? frame.tall / 2 : 0;
+                m_briefing->setBounds(frame.x + margin, frame.y + margin + inset,
+                    frame.wide - 2 * margin, frame.tall - 2 * margin - inset);
+            }
+        }
         drawSetColor(VELARON_ACCENT_R, VELARON_ACCENT_G, VELARON_ACCENT_B, 0);
         for (int i = 0; i < m_decorationCount; ++i)
         {
@@ -1022,6 +1126,8 @@ private:
     vgui::TextPanel* m_briefing;
     Decoration m_briefingFrame{};
     CClassPreviewPanel* m_classPreview = nullptr;
+    CCSMenuButton* m_previewToggle = nullptr;
+    bool m_previewEnabled = false;
 };
 
 class CSelectionPanel final : public CCSMenuPanel
@@ -1042,6 +1148,7 @@ public:
             AddButton(viewport, "6  SPECTATE", 280, "jointeam 6\n", 0, 38);
             AddButton(viewport, "0  CANCEL", 332, 0, 0, 38);
             LoadResource("resource/UI/Teammenu.res");
+            AddTeamPreview();
         }
         else
         {
@@ -1051,6 +1158,7 @@ public:
                 ? "resource/UI/Classmenu_TER.res"
                 : "resource/UI/Classmenu_CT.res");
         }
+        AddPreviewToggle();
     }
 };
 
@@ -1087,6 +1195,7 @@ public:
         AddButton(viewport, "0  CANCEL", bottom, 0, 0);
         AddButton(viewport, "9  BACK", bottom + 36, 0, CS_MENU_BUY);
         LoadResource(resourcePath);
+        AddPreviewToggle();
     }
 };
 

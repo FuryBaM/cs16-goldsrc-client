@@ -117,6 +117,9 @@
     <ClCompile Include="ui\common\hud_style.cpp">
       <Filter>Исходные файлы\ui\common</Filter>
     </ClCompile>
+    <ClCompile Include="ui\common\menu_preview.cpp">
+      <Filter>Исходные файлы\ui\common</Filter>
+    </ClCompile>
     <ClCompile Include="ui\vgui1\cs_vgui_bridge.cpp">
       <Filter>Исходные файлы\ui\vgui1</Filter>
     </ClCompile>
@@ -501,6 +504,9 @@
       <Filter>Файлы заголовков\ui\common</Filter>
     </ClInclude>
     <ClInclude Include="ui\common\hud_style.h">
+      <Filter>Файлы заголовков\ui\common</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\common\menu_preview.h">
       <Filter>Файлы заголовков\ui\common</Filter>
     </ClInclude>
     <ClInclude Include="com_weapons.h">

@@ -303,6 +303,7 @@ void CHud :: Init( void )
 	// Start conservatively and advertise VGUI only after its Microsoft-ABI
 	// viewport has attached to GoldSrc's root panel.
 	CVAR_CREATE( "cs_vgui_enable", "1", FCVAR_ARCHIVE );
+	CVAR_CREATE( "cs_vgui_3d_preview", "0", FCVAR_ARCHIVE );
 	CVAR_CREATE( "_vgui_menus", "0", FCVAR_ARCHIVE | FCVAR_USERINFO );
 	gEngfuncs.Cvar_SetValue( "_vgui_menus", CS16VGUI_IsAvailable() ? 1.0f : 0.0f );
 	CVAR_CREATE( "_cl_autowepswitch", "1", FCVAR_ARCHIVE | FCVAR_USERINFO );

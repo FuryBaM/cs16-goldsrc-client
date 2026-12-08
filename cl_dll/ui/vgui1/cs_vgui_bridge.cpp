@@ -5,6 +5,7 @@
 #include "hud.h"
 #include "cl_util.h"
 #include "cs_vgui.h"
+#include "menu_preview.h"
 #include "cs_vgui2.h"
 #include "cs_localize.h"
 
@@ -1071,6 +1072,7 @@ extern "C" void CS16VGUI_Shutdown(void)
 
 extern "C" void CS16VGUI_ResetSession(void)
 {
+    CS16MenuPreview_Reset();
 	CS16_SetRuntimeTrace(false);
 #if defined(_CS16CLIENT_ENABLE_VGUI1)
     if (!g_vguiCommandsRegistered && gEngfuncs.pfnAddCommand)
