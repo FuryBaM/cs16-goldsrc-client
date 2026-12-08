@@ -124,7 +124,7 @@ void CopyCommandMenuDisplayText(char* destination, int destinationSize, const ch
 
     if (hasHighByte)
     {
-        wchar_t wide[256];
+        wchar_t wide[4096];
         const int wideLength = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
             source, -1, wide, (int)(sizeof(wide) / sizeof(wide[0])));
         if (wideLength > 0)

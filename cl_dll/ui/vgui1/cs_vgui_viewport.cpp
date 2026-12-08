@@ -15,9 +15,11 @@
 #include <VGUI_Label.h>
 #include <VGUI_Panel.h>
 #include <VGUI_Scheme.h>
+#include <VGUI_TextPanel.h>
 #include "cs_vgui.h"
 #include "vgui_loadtga.h"
 #include <windows.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -56,19 +58,29 @@ static int LayoutValue(int value)
 
 static vgui::Font* MenuButtonFont()
 {
-    // Prefer the font supplied by cstrike's active VGUI scheme. The fallback
-    // mirrors TrackerScheme.res:Default and is only needed on engines that do
-    // not expose an initialized App scheme here.
-    vgui::App* app = vgui::App::getInstance();
-    vgui::Scheme* scheme = app ? app->getScheme() : NULL;
-    vgui::Font* schemeFont = scheme
-        ? scheme->getFont(vgui::Scheme::sf_primary3) : NULL;
-    if (schemeFont)
-        return schemeFont;
+    static vgui::Font* font = new vgui::Font("Tahoma", LayoutValue(13), 0,
+        0.0f, FW_BOLD, false, false, false, false);
+    return font;
+}
 
-    static vgui::Font* fallback = new vgui::Font("Tahoma", LayoutValue(16), 0,
-        0.0f, 0, false, false, false, false);
-    return fallback;
+static vgui::Font* MenuTitleFont()
+{
+    static vgui::Font* font = new vgui::Font("Tahoma", LayoutValue(19), 0,
+        0.0f, FW_BOLD, false, false, false, false);
+    return font;
+}
+
+static vgui::Font* MenuInfoFont()
+{
+    static vgui::Font* font = new vgui::Font("Tahoma", LayoutValue(12), 0,
+        0.0f, FW_NORMAL, false, false, false, false);
+    return font;
+}
+
+static int CanvasOrigin(int available, int designSize)
+{
+    const int margin = (available - LayoutValue(designSize)) / 2;
+    return margin > 0 ? margin : 0;
 }
 
 enum
@@ -101,10 +113,8 @@ enum
     VELARON_ACCENT_R = 255,
     VELARON_ACCENT_G = 140,
     VELARON_ACCENT_B = 0,
-    VELARON_PANEL_TRANSPARENCY = 102,
-    VELARON_BUTTON_TRANSPARENCY = 128,
-    VELARON_HOVER_TRANSPARENCY = 207,
-    VELARON_SELECTED_TRANSPARENCY = 176
+    MENU_BACKDROP_TRANSPARENCY = 67,
+    COMMAND_PANEL_TRANSPARENCY = 102
 };
 
 struct BuyEntry
@@ -112,6 +122,48 @@ struct BuyEntry
     const char* label;
     const char* command;
 };
+
+struct ClassChoice
+{
+    const char* label;
+    const char* image;
+    const char* description;
+};
+
+constexpr int ClassChoiceCount = 5;
+static const char* const g_classCommands[ClassChoiceCount] =
+{
+    "joinclass 1\n", "joinclass 2\n", "joinclass 3\n", "joinclass 4\n", "joinclass 5\n"
+};
+static const ClassChoice g_terroristClasses[ClassChoiceCount] =
+{
+    { "1  PHOENIX CONNEXION", "terror", "#Cstrike_Terror_Label" },
+    { "2  ELITE CREW", "leet", "#Cstrike_Leet_Label" },
+    { "3  ARCTIC AVENGERS", "arctic", "#Cstrike_Arctic_Label" },
+    { "4  GUERILLA WARFARE", "guerilla", "#Cstrike_Guerilla_Label" },
+    { "5  AUTO-SELECT", "t_random", "#Cstrike_AutoSelect_Label" }
+};
+static const ClassChoice g_counterTerroristClasses[ClassChoiceCount] =
+{
+    { "1  SEAL TEAM 6", "urban", "#Cstrike_Urban_Label" },
+    { "2  GSG-9", "gsg9", "#Cstrike_GSG9_Label" },
+    { "3  SAS", "sas", "#Cstrike_SAS_Label" },
+    { "4  GIGN", "gign", "#Cstrike_GIGN_Label" },
+    { "5  AUTO-SELECT", "ct_random", "#Cstrike_AutoSelect_Label" }
+};
+
+static int ClassResourceSlot(const cs16_vgui_resource_control_t& control)
+{
+    if (!stricmp(control.fieldName, "CancelButton"))
+        return ClassChoiceCount;
+    if (!strnicmp(control.fieldName, "autoselect_", 11))
+        return ClassChoiceCount - 1;
+    if (!strnicmp(control.command, "joinclass ", 10) &&
+        control.command[10] >= '1' && control.command[10] <= '4' &&
+        !control.command[11])
+        return control.command[10] - '1';
+    return -1;
+}
 
 static const BuyEntry g_pistolsT[] =
 {
@@ -167,6 +219,137 @@ static const BuyEntry g_equipmentCT[] =
 };
 
 class CCSViewport;
+static int g_nextMenuTexture = 4100;
+
+class CClassPreviewPanel final : public vgui::Panel
+{
+public:
+    CClassPreviewPanel() : vgui::Panel(0, 0, 0, 0),
+        m_description(new vgui::TextPanel("", 0, 0, 0, 0)),
+        m_texture(++g_nextMenuTexture)
+    {
+        setPaintBackgroundEnabled(true);
+        setEnabled(false);
+        m_description->setParent(this);
+        m_description->setPaintBackgroundEnabled(false);
+        m_description->setFont(MenuInfoFont());
+        m_description->setFgColor(230, 180, 90, 0);
+        SetLayout(168, 116);
+    }
+
+    void SetLayout(int x, int y)
+    {
+        const int descriptionTop = 230;
+        const int width = 300;
+        const int height = 440 - y;
+        if (height <= descriptionTop)
+            return;
+
+        setBounds(LayoutValue(x), LayoutValue(y), LayoutValue(width), LayoutValue(height));
+        m_description->setBounds(0, LayoutValue(descriptionTop), LayoutValue(width),
+            LayoutValue(height - descriptionTop));
+    }
+
+    void ShowChoice(const ClassChoice& choice, bool refresh = false)
+    {
+        if (m_choice == &choice && !refresh)
+            return;
+        m_choice = &choice;
+
+        char filename[64];
+        snprintf(filename, sizeof(filename), "gfx/vgui/%s.tga", choice.image);
+        static unsigned char rgba[512 * 512 * 4];
+        m_imageWide = m_imageTall = 0;
+        if (CS16VGUI_LoadTGA(filename, rgba, sizeof(rgba), &m_imageWide, &m_imageTall))
+            drawSetTextureRGBA(m_texture, reinterpret_cast<const char*>(rgba), m_imageWide, m_imageTall);
+
+        char description[1024];
+        CS16VGUI_LocalizeResourceText(choice.description, description, sizeof(description));
+        if (!stricmp(description, choice.description))
+        {
+            description[0] = '\0';
+        }
+        else
+        {
+            // These resource strings contain line breaks sized for the old
+            // text box. Wrap the prose at the current panel width instead.
+            char* output = description;
+            for (const char* input = description; *input; ++input)
+            {
+                if (*input == '\n' || *input == '\r' || *input == '\t')
+                    *output++ = ' ';
+                else if (*input == '\\' && (input[1] == 'n' || input[1] == 't'))
+                {
+                    *output++ = ' ';
+                    ++input;
+                }
+                else
+                    *output++ = *input;
+            }
+            *output = '\0';
+
+            int maxWidth = 0, panelHeight = 0;
+            m_description->getSize(maxWidth, panelHeight);
+            char* line = description;
+            char* lastSpace = nullptr;
+            for (char* end = line; ; ++end)
+            {
+                if (*end == ' ' || *end == '\0')
+                {
+                    const char boundary = *end;
+                    *end = '\0';
+                    int lineWidth = 0, lineHeight = 0;
+                    MenuInfoFont()->getTextSize(line, lineWidth, lineHeight);
+                    *end = boundary;
+                    if (lineWidth > maxWidth && lastSpace)
+                    {
+                        *lastSpace = '\n';
+                        line = lastSpace + 1;
+                    }
+                    if (boundary == '\0')
+                        break;
+                    lastSpace = end;
+                }
+            }
+        }
+        m_description->setText(description);
+        repaint();
+    }
+
+protected:
+    void paintBackground() override
+    {
+        int wide = 0, tall = 0;
+        getPaintSize(wide, tall);
+        const int frameTall = min(tall, LayoutValue(196));
+        drawSetColor(188, 112, 0, 105);
+        drawOutlinedRect(0, 0, wide, frameTall);
+        if (m_imageWide <= 0 || m_imageTall <= 0)
+            return;
+
+        const int padding = LayoutValue(6);
+        const int imageWide = LayoutValue(m_imageWide);
+        const int imageTall = LayoutValue(m_imageTall);
+        const float scale = min(1.0f, min((wide - 2 * padding) / float(imageWide),
+            (frameTall - 2 * padding) / float(imageTall)));
+        if (scale <= 0.0f)
+            return;
+        const int drawWide = static_cast<int>(imageWide * scale + 0.5f);
+        const int drawTall = static_cast<int>(imageTall * scale + 0.5f);
+        const int left = (wide - drawWide) / 2;
+        const int top = (frameTall - drawTall) / 2;
+        drawSetColor(255, 255, 255, 0);
+        drawSetTexture(m_texture);
+        drawTexturedRect(left, top, left + drawWide, top + drawTall);
+    }
+
+private:
+    vgui::TextPanel* m_description;
+    int m_texture;
+    const ClassChoice* m_choice = nullptr;
+    int m_imageWide = 0;
+    int m_imageTall = 0;
+};
 
 class CPreviewImagePanel final : public vgui::ImagePanel
 {
@@ -251,12 +434,24 @@ class CCSMenuButton : public vgui::Button, public vgui::InputSignal
 public:
     CCSMenuButton(const char* text, int x, int y, int wide, int tall)
         : vgui::Button(text, x, y, wide, tall), m_previewPanel(NULL),
-          m_previewImage(NULL), m_hovered(false)
+          m_previewImage(NULL), m_hovered(false), m_alignLeft(true)
     {
         m_previewPath[0] = '\0';
         setButtonBorderEnabled(false);
         setPaintBackgroundEnabled(true);
         addInputSignal(this);
+    }
+
+    void AlignLabel(bool center)
+    {
+        m_alignLeft = !center;
+        setContentAlignment(center ? vgui::Label::a_center : vgui::Label::a_west);
+    }
+
+    void SetClassPreview(CClassPreviewPanel* panel, const ClassChoice& choice)
+    {
+        m_classPreview = panel;
+        m_classChoice = &choice;
     }
 
     void SetPreview(CPreviewImagePanel* panel, const char* imageName)
@@ -276,8 +471,13 @@ public:
         return m_previewPanel && m_previewPath[0];
     }
 
-    void ShowPreview()
+    void ShowPreview(bool refresh = false)
     {
+        if (m_classPreview)
+        {
+            m_classPreview->ShowChoice(*m_classChoice, refresh);
+            return;
+        }
         if (!HasPreview())
             return;
 
@@ -318,28 +518,44 @@ public:
     void keyFocusTicked(vgui::Panel*) override {}
 
 protected:
+    void computeAlignment(int& tx0, int& ty0, int& tx1, int& ty1,
+        int& ix0, int& iy0, int& ix1, int& iy1,
+        int& minX, int& minY, int& maxX, int& maxY) override
+    {
+        vgui::Label::computeAlignment(tx0, ty0, tx1, ty1, ix0, iy0, ix1, iy1,
+            minX, minY, maxX, maxY);
+        if (m_alignLeft)
+        {
+            tx0 += LayoutValue(6);
+            tx1 += LayoutValue(6);
+        }
+    }
+
     void paintBackground() override
     {
         int wide = 0, tall = 0;
         getPaintSize(wide, tall);
 
-        if (m_hovered || isArmed())
-            drawSetColor(VELARON_ACCENT_R, VELARON_ACCENT_G,
-                VELARON_ACCENT_B, VELARON_HOVER_TRANSPARENCY);
-        else if (isSelected())
-            drawSetColor(VELARON_ACCENT_R, VELARON_ACCENT_G,
-                VELARON_ACCENT_B, VELARON_SELECTED_TRANSPARENCY);
-        else
-            drawSetColor(0, 0, 0, 255);
-
-        drawFilledRect(0, 0, wide, tall);
+        const bool hovered = m_hovered || isArmed();
+        const bool selected = isSelected();
+        if (hovered || selected)
+        {
+            drawSetColor(120, 65, 0, hovered ? 90 : 140);
+            drawFilledRect(0, 0, wide, tall);
+        }
+        drawSetColor(188, 112, 0, hovered || selected ? 25 : 105);
+        drawOutlinedRect(0, 0, wide, tall);
     }
 
 private:
     void EnterHover()
     {
         if (m_hovered)
+        {
+            if (m_classPreview)
+                ShowPreview();
             return;
+        }
         m_hovered = true;
         setArmed(true);
         ShowPreview();
@@ -348,7 +564,10 @@ private:
 
     CPreviewImagePanel* m_previewPanel;
     vgui::BitmapTGA* m_previewImage;
+    CClassPreviewPanel* m_classPreview = nullptr;
+    const ClassChoice* m_classChoice = nullptr;
     bool m_hovered;
+    bool m_alignLeft;
     char m_previewPath[128];
 };
 
@@ -378,8 +597,6 @@ static const char* PreviewImageName(const char* fieldName)
     return fieldName;
 }
 
-static int g_nextCommandTexture = 4100;
-
 static int Utf8ToWide(const char* text, wchar_t* output, int capacity)
 {
     if (!output || capacity <= 0) return 0;
@@ -398,7 +615,7 @@ public:
     CUnicodeCommandButton(CCSViewport* viewport, int depth, int slot,
         int x, int y, int wide, int tall)
         : CCSMenuButton("", x, y, wide, tall), m_viewport(viewport),
-          m_depth(depth), m_slot(slot), m_texture(++g_nextCommandTexture),
+          m_depth(depth), m_slot(slot), m_texture(++g_nextMenuTexture),
           m_textureWidth(0), m_textureHeight(0), m_hasTexture(false),
           m_opensSubmenu(false)
     {
@@ -422,17 +639,7 @@ protected:
         if (!m_hasTexture) return;
         drawSetColor(255, 255, 255, 0);
         drawSetTexture(m_texture);
-        drawTexturedRect(4, 3, 4 + m_textureWidth, 3 + m_textureHeight);
-    }
-
-    void paintBackground() override
-    {
-        CCSMenuButton::paintBackground();
-        int wide = 0, tall = 0;
-        getPaintSize(wide, tall);
-        drawSetColor(VELARON_ACCENT_R, VELARON_ACCENT_G,
-            VELARON_ACCENT_B, 128);
-        drawOutlinedRect(0, 0, wide, tall);
+        drawTexturedRect(0, 0, m_textureWidth, m_textureHeight);
     }
 
 private:
@@ -472,8 +679,10 @@ private:
         HGDIOBJ oldFont = font ? SelectObject(dc, font) : NULL;
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(VELARON_ACCENT_R, VELARON_ACCENT_G, VELARON_ACCENT_B));
-        RECT rect = { 0, 0, wide, tall };
-        DrawTextW(dc, m_text, -1, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        const int inset = LayoutValue(6);
+        RECT rect = { inset, 0, wide - inset, tall };
+        DrawTextW(dc, m_text, -1, &rect,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         unsigned char* rgba = new unsigned char[wide * tall * 4];
         unsigned char* bgra = static_cast<unsigned char*>(pixels);
@@ -511,8 +720,8 @@ class CCSMenuPanel : public vgui::Panel
 public:
     CCSMenuPanel(const char* titleText, int height, int width = 510)
         : vgui::Panel(0, 0, LayoutValue(width), LayoutValue(height)), m_buttonCount(0),
-          m_decorationCount(0), m_titleBottom(50), m_resourceLayout(false),
-          m_resourceXpos(0), m_resourceYpos(0), m_hasPreviewPanel(false)
+          m_decorationCount(0), m_resourceLayout(false), m_resourceXpos(0),
+          m_resourceYpos(0), m_hasPreviewPanel(false), m_briefing(NULL)
     {
         setPaintBackgroundEnabled(true);
         m_preview = new CPreviewImagePanel();
@@ -521,6 +730,7 @@ public:
             LayoutValue(width - 40), LayoutValue(36));
         m_title->setParent(this);
         m_title->setContentAlignment(vgui::Label::a_center);
+        m_title->setFont(MenuTitleFont());
         m_title->setFgColor(VELARON_ACCENT_R, VELARON_ACCENT_G, VELARON_ACCENT_B, 0);
         m_title->setPaintBackgroundEnabled(false);
     }
@@ -534,24 +744,75 @@ public:
         return true;
     }
 
+    void RefreshBriefing()
+    {
+        if (!m_briefing)
+            return;
+        char description[4096];
+        char display[sizeof(description)];
+        CS16VGUI_LoadMapDescription(description, sizeof(description));
+        CS16VGUI_LocalizeResourceText(description, display, sizeof(display));
+        m_briefing->setText(display);
+    }
+
+    void ResetClassPreview()
+    {
+        if (!m_classPreview)
+            return;
+        for (int i = 0; i < ClassChoiceCount; ++i)
+        {
+            if (CanChooseClass(i))
+            {
+                m_buttons[i]->ShowPreview(true);
+                break;
+            }
+        }
+    }
+
+    bool CanChooseClass(int slot) const
+    {
+        return slot >= 0 && slot < ClassChoiceCount && slot < m_buttonCount && m_buttons[slot]->isVisible() &&
+            m_buttons[slot]->isEnabled();
+    }
+
 protected:
     void HideTitle()
     {
         m_title->setVisible(false);
     }
 
-    void AddButton(CCSViewport* viewport, const char* text, int y,
+    CCSMenuButton* AddButton(CCSViewport* viewport, const char* text, int y,
         const char* command, int targetMenu, int tall = 30)
     {
-        vgui::Button* button = new CCSMenuButton(text, LayoutValue(40),
+        CCSMenuButton* button = new CCSMenuButton(text, LayoutValue(40),
             LayoutValue(y), LayoutValue(430), LayoutValue(tall));
         button->setParent(this);
-        button->setContentAlignment(vgui::Label::a_west);
+        button->AlignLabel(false);
         button->setFont(MenuButtonFont());
         button->setFgColor(VELARON_ACCENT_R, VELARON_ACCENT_G, VELARON_ACCENT_B, 0);
         button->addActionSignal(new CMenuActionSignal(viewport, command, targetMenu));
         if (m_buttonCount < (int)(sizeof(m_buttons) / sizeof(m_buttons[0])))
             m_buttons[m_buttonCount++] = button;
+        return button;
+    }
+
+    void AddClassChoices(CCSViewport* viewport, const ClassChoice* choices)
+    {
+        m_classPreview = new CClassPreviewPanel();
+        m_classPreview->setParent(this);
+        m_resourceLayout = true;
+        m_resourceXpos = LayoutValue(76);
+        m_title->setBounds(0, LayoutValue(22), LayoutValue(500), LayoutValue(48));
+        m_title->setContentAlignment(vgui::Label::a_west);
+        for (int i = 0; i < ClassChoiceCount; ++i)
+        {
+            CCSMenuButton* button = AddButton(viewport, choices[i].label, 116 + i * 32,
+                g_classCommands[i], 0, 20);
+            button->setBounds(0, LayoutValue(116 + i * 32), LayoutValue(148), LayoutValue(20));
+            button->SetClassPreview(m_classPreview, choices[i]);
+        }
+        CCSMenuButton* cancel = AddButton(viewport, "0  CANCEL", 276, nullptr, 0, 20);
+        cancel->setBounds(0, LayoutValue(276), LayoutValue(148), LayoutValue(20));
     }
 
     bool LoadResource(const char* filename)
@@ -566,6 +827,7 @@ protected:
         bool titleApplied = false;
         m_decorationCount = 0;
         m_hasPreviewPanel = false;
+        int classStartY = 116;
 
         // The stock MouseOverPanelButton does not contain the picture itself:
         // it targets ClassInfo/ItemInfo and loads gfx/vgui/<fieldName>.tga.
@@ -576,6 +838,11 @@ protected:
         for (int i = 0; i < controlCount; ++i)
         {
             const cs16_vgui_resource_control_t& control = controls[i];
+            if (m_classPreview &&
+                (!stricmp(control.controlName, "Button") ||
+                 !stricmp(control.controlName, "MouseOverPanelButton")) &&
+                ClassResourceSlot(control) == 0 && control.ypos >= 0)
+                classStartY = control.ypos;
             const bool isPreviewPanel = !stricmp(control.controlName, "Panel") &&
                 (!stricmp(control.fieldName, "ClassInfo") ||
                  !stricmp(control.fieldName, "ItemInfo"));
@@ -583,11 +850,16 @@ protected:
                 control.xpos >= 0 && control.ypos >= 0 &&
                 control.xpos < panelWide && control.ypos < panelTall)
             {
-                m_preview->setBounds(LayoutValue(control.xpos), LayoutValue(control.ypos),
-                    LayoutValue(control.wide), LayoutValue(control.tall));
-                m_preview->setVisible(false);
-                m_hasPreviewPanel = true;
-                break;
+                if (m_classPreview)
+                    m_classPreview->SetLayout(control.xpos, control.ypos);
+                else
+                {
+                    m_preview->setBounds(LayoutValue(control.xpos), LayoutValue(control.ypos),
+                        LayoutValue(control.wide), LayoutValue(control.tall));
+                    m_preview->setVisible(false);
+                    m_hasPreviewPanel = true;
+                    break;
+                }
             }
         }
 
@@ -610,12 +882,14 @@ protected:
                 !stricmp(control.controlName, "MouseOverPanelButton");
             if (isButton)
             {
-                if (resourceButton >= m_buttonCount)
+                const int slot = m_classPreview ? ClassResourceSlot(control) : resourceButton++;
+                if (slot < 0 || slot >= m_buttonCount)
                     continue;
 
-                vgui::Button* button = m_buttons[resourceButton++];
+                CCSMenuButton* button = m_buttons[slot];
+                const int y = m_classPreview ? classStartY + slot * 32 : control.ypos;
                 if (control.wide > 0 && control.tall > 0)
-                    button->setBounds(LayoutValue(control.xpos), LayoutValue(control.ypos),
+                    button->setBounds(LayoutValue(control.xpos), LayoutValue(y),
                         LayoutValue(control.wide), LayoutValue(control.tall));
 
                 if (control.labelText[0])
@@ -623,20 +897,31 @@ protected:
                     char text[256];
                     CS16VGUI_LocalizeResourceText(control.labelText, text, sizeof(text));
                     RemoveButtonAccelerators(text);
-                    button->setText(sizeof(text), text);
+                    if (!m_classPreview)
+                        button->setText(sizeof(text), text);
+                    else if (text[0] && text[0] != '#')
+                    {
+                        const char* label = text;
+                        if (label[0] >= '0' && label[0] <= '9' && label[1] == ' ')
+                            ++label;
+                        while (*label == ' ')
+                            ++label;
+                        char numbered[sizeof(text)];
+                        snprintf(numbered, sizeof(numbered), "%d %s",
+                            slot == ClassChoiceCount ? 0 : slot + 1, label);
+                        button->setText(sizeof(numbered), numbered);
+                    }
                 }
 
-                button->setContentAlignment(!stricmp(control.textAlignment, "center")
-                    ? vgui::Label::a_center : vgui::Label::a_west);
+                button->AlignLabel(!stricmp(control.textAlignment, "center"));
                 button->setVisible(control.visible != 0);
                 button->setEnabled(control.enabled != 0);
                 if (!stricmp(control.controlName, "MouseOverPanelButton") &&
                     m_hasPreviewPanel)
                 {
-                    CCSMenuButton* menuButton = static_cast<CCSMenuButton*>(button);
-                    menuButton->SetPreview(m_preview, PreviewImageName(control.fieldName));
-                    if (!firstPreview && menuButton->HasPreview())
-                        firstPreview = menuButton;
+                    button->SetPreview(m_preview, PreviewImageName(control.fieldName));
+                    if (!firstPreview && button->HasPreview())
+                        firstPreview = button;
                 }
                 continue;
             }
@@ -656,13 +941,26 @@ protected:
                 }
                 m_title->setContentAlignment(!stricmp(control.textAlignment, "center")
                     ? vgui::Label::a_center : vgui::Label::a_west);
-                m_titleBottom = LayoutValue(control.ypos + control.tall);
                 titleApplied = true;
                 continue;
             }
 
-            const bool isDivider = !stricmp(control.controlName, "Divider");
-            if (isDivider && control.visible && control.wide > 0 &&
+            const bool isBriefing = !stricmp(control.controlName, "HTML") &&
+                !stricmp(control.fieldName, "MapInfo");
+            if (isBriefing && control.visible && control.wide > 16 && control.tall > 16)
+            {
+                m_briefing = new vgui::TextPanel("", LayoutValue(control.xpos + 7),
+                    LayoutValue(control.ypos + 7), LayoutValue(control.wide - 14),
+                    LayoutValue(control.tall - 14));
+                m_briefing->setParent(this);
+                m_briefing->setPaintBackgroundEnabled(false);
+                m_briefing->setFont(MenuInfoFont());
+                m_briefing->setFgColor(255, 185, 55, 0);
+                m_briefingFrame = { LayoutValue(control.xpos), LayoutValue(control.ypos),
+                    LayoutValue(control.wide), LayoutValue(control.tall) };
+            }
+
+            if (!stricmp(control.controlName, "Divider") && control.visible && control.wide > 0 &&
                 control.tall > 0 && m_decorationCount < (int)(sizeof(m_decorations) / sizeof(m_decorations[0])))
             {
                 Decoration& decoration = m_decorations[m_decorationCount++];
@@ -670,14 +968,16 @@ protected:
                 decoration.y = LayoutValue(control.ypos);
                 decoration.wide = LayoutValue(control.wide);
                 decoration.tall = LayoutValue(control.tall);
-                decoration.divider = isDivider;
             }
         }
 
         // Buttons present only in the fallback layout (for example the old
         // explicit Back button) must not leak into a resource-driven panel.
-        for (int i = resourceButton; i < m_buttonCount; ++i)
-            m_buttons[i]->setVisible(false);
+        if (!m_classPreview)
+        {
+            for (int i = resourceButton; i < m_buttonCount; ++i)
+                m_buttons[i]->setVisible(false);
+        }
 
         if (firstPreview)
             firstPreview->ShowPreview();
@@ -687,11 +987,6 @@ protected:
     }
     void paintBackground() override
     {
-        int wide = 0, tall = 0;
-        getPaintSize(wide, tall);
-        drawSetColor(0, 0, 0, VELARON_PANEL_TRANSPARENCY);
-        drawFilledRect(0, 0, wide, tall);
-
         drawSetColor(VELARON_ACCENT_R, VELARON_ACCENT_G, VELARON_ACCENT_B, 0);
         for (int i = 0; i < m_decorationCount; ++i)
         {
@@ -699,26 +994,34 @@ protected:
             drawFilledRect(decoration.x, decoration.y,
                 decoration.x + decoration.wide, decoration.y + decoration.tall);
         }
+        if (m_briefing)
+        {
+            drawSetColor(188, 112, 0, 105);
+            drawOutlinedRect(m_briefingFrame.x, m_briefingFrame.y,
+                m_briefingFrame.x + m_briefingFrame.wide,
+                m_briefingFrame.y + m_briefingFrame.tall);
+        }
     }
 
 private:
     struct Decoration
     {
         int x, y, wide, tall;
-        bool divider;
     };
 
     vgui::Label* m_title;
-    vgui::Button* m_buttons[16];
+    CCSMenuButton* m_buttons[16];
     int m_buttonCount;
     Decoration m_decorations[8];
     int m_decorationCount;
-    int m_titleBottom;
     bool m_resourceLayout;
     int m_resourceXpos;
     int m_resourceYpos;
     CPreviewImagePanel* m_preview;
     bool m_hasPreviewPanel;
+    vgui::TextPanel* m_briefing;
+    Decoration m_briefingFrame{};
+    CClassPreviewPanel* m_classPreview = nullptr;
 };
 
 class CSelectionPanel final : public CCSMenuPanel
@@ -727,7 +1030,8 @@ public:
     CSelectionPanel(CCSViewport* viewport, int menuId)
         : CCSMenuPanel(menuId == CS_MENU_TEAM ? "CHOOSE A TEAM" :
             menuId == CS_MENU_CLASS_T ? "CHOOSE A TERRORIST" :
-            "CHOOSE A COUNTER-TERRORIST", menuId == CS_MENU_TEAM ? 350 : 390)
+            "CHOOSE A COUNTER-TERRORIST", menuId == CS_MENU_TEAM ? 350 : 448,
+            menuId == CS_MENU_TEAM ? 510 : 552)
     {
         if (menuId == CS_MENU_TEAM)
         {
@@ -741,12 +1045,8 @@ public:
         }
         else
         {
-            const char* namesT[] = { "1  PHOENIX CONNEXION", "2  L337 KREW", "3  ARCTIC AVENGERS", "4  GUERILLA WARFARE", "5  MILITIA", "6  AUTO-SELECT" };
-            const char* namesCT[] = { "1  SEAL TEAM 6", "2  GSG-9", "3  SAS", "4  GIGN", "5  SPETSNAZ", "6  AUTO-SELECT" };
-            const char** names = menuId == CS_MENU_CLASS_T ? namesT : namesCT;
-            static const char* commands[] = { "joinclass 1\n", "joinclass 2\n", "joinclass 3\n", "joinclass 4\n", "joinclass 5\n", "joinclass 6\n" };
-            for (int i = 0; i < 6; ++i) AddButton(viewport, names[i], 66 + i * 44, commands[i], 0, 34);
-            AddButton(viewport, "0  CANCEL", 338, 0, 0, 34);
+            AddClassChoices(viewport, menuId == CS_MENU_CLASS_T
+                ? g_terroristClasses : g_counterTerroristClasses);
             LoadResource(menuId == CS_MENU_CLASS_T
                 ? "resource/UI/Classmenu_TER.res"
                 : "resource/UI/Classmenu_CT.res");
@@ -852,9 +1152,63 @@ public:
             m_buttons[i]->setSelected(i == selected);
         repaint();
     }
+
+protected:
+    void paintBackground() override
+    {
+        int wide = 0, tall = 0;
+        getPaintSize(wide, tall);
+        drawSetColor(0, 0, 0, COMMAND_PANEL_TRANSPARENCY);
+        drawFilledRect(0, 0, wide, tall);
+    }
+
 private:
     int m_depth;
     CUnicodeCommandButton* m_buttons[MAX_COMMAND_MENU_BUTTONS];
+};
+
+class CMenuBackdrop final : public vgui::Panel
+{
+public:
+    CMenuBackdrop(int wide, int tall) : vgui::Panel(0, 0, wide, tall)
+    {
+        setPaintBackgroundEnabled(true);
+        setEnabled(false);
+        setVisible(false);
+    }
+
+protected:
+    void paintBackground() override
+    {
+        int wide = 0, tall = 0;
+        getPaintSize(wide, tall);
+        const int canvasX = CanvasOrigin(wide, 640);
+        const int canvasY = CanvasOrigin(tall, 480);
+        const int left = canvasX + LayoutValue(20);
+        const int top = canvasY + LayoutValue(20);
+        const int right = min(canvasX + LayoutValue(620), wide - LayoutValue(20));
+        const int bottom = min(canvasY + LayoutValue(460), tall - LayoutValue(20));
+        if (right <= left || bottom <= top)
+            return;
+
+        const int radius = min(LayoutValue(10), min(right - left, bottom - top) / 2);
+        drawSetColor(0, 0, 0, MENU_BACKDROP_TRANSPARENCY);
+        drawFilledRect(left, top + radius, right, bottom - radius);
+        for (int row = 0; row < radius; ++row)
+        {
+            const float dy = radius - row - 0.5f;
+            const int inset = static_cast<int>(radius - sqrtf(radius * radius - dy * dy) + 0.5f);
+            drawFilledRect(left + inset, top + row, right - inset, top + row + 1);
+            drawFilledRect(left + inset, bottom - row - 1, right - inset, bottom - row);
+        }
+
+        const int divider = canvasY + LayoutValue(72);
+        if (divider < bottom)
+        {
+            drawSetColor(180, 180, 180, 140);
+            drawFilledRect(left, divider, right, divider + LayoutValue(1));
+        }
+    }
 };
 
 class CCSViewport final : public vgui::Panel
@@ -864,12 +1218,14 @@ public:
         : vgui::Panel(0, 0, width, height), m_width(width), m_height(height),
           m_currentMenu(0), m_team(CS_TEAM_T), m_currentEntries(0),
           m_currentEntryCount(0), m_commandNode(0), m_commandPage(0),
-          m_commandDepth(0), m_panelCount(0)
+          m_commandDepth(0), m_backdrop(new CMenuBackdrop(width, height)), m_panelCount(0)
     {
         // GoldSrc's VGUI1 surface starts as an opaque black canvas. While a
         // fullscreen viewport menu is visible, ask the engine to paint the
         // current 3D view into that canvas before painting the menu panels.
         setPaintBackgroundEnabled(true);
+        // A child panel gets its own VGUI paint state after the world pass.
+        m_backdrop->setParent(this);
         m_teamMenu = AddPanel(new CSelectionPanel(this, CS_MENU_TEAM));
         m_tClassMenu = AddPanel(new CSelectionPanel(this, CS_MENU_CLASS_T));
         m_ctClassMenu = AddPanel(new CSelectionPanel(this, CS_MENU_CLASS_CT));
@@ -899,6 +1255,7 @@ public:
     {
         m_width = width; m_height = height;
         setBounds(0, 0, width, height); setParent(root);
+        m_backdrop->setSize(width, height);
         LayoutMenus(); HideMenu(); setVisible(true);
     }
     void SetTeam(int team) { if (team == CS_TEAM_T || team == CS_TEAM_CT) m_team = team; }
@@ -910,7 +1267,11 @@ public:
         const BuyEntry* entries = 0; int count = 0;
         CCSMenuPanel* panel = PanelForMenu(menuId, entries, count);
         if (!panel) return 0;
-        HideAllPanels(); setVisible(true); panel->setVisible(true); panel->requestFocus();
+        if (menuId == CS_MENU_TEAM)
+            panel->RefreshBriefing();
+        HideAllPanels(); setVisible(true); m_backdrop->setVisible(true);
+        panel->setVisible(true); panel->requestFocus();
+        panel->ResetClassPreview();
         m_currentMenu = menuId; m_currentEntries = entries; m_currentEntryCount = count;
         UpdateCursor(true); repaint(); return 1;
     }
@@ -1016,7 +1377,13 @@ public:
         }
         if (m_currentMenu == CS_MENU_CLASS_T || m_currentMenu == CS_MENU_CLASS_CT)
         {
-            if (keynum >= '1' && keynum <= '6') { static const char* c[] = { "joinclass 1\n", "joinclass 2\n", "joinclass 3\n", "joinclass 4\n", "joinclass 5\n", "joinclass 6\n" }; PerformAction(c[keynum - '1'], 0); return 1; }
+            CCSMenuPanel* panel = m_currentMenu == CS_MENU_CLASS_T ? m_tClassMenu : m_ctClassMenu;
+            const int slot = keynum - '1';
+            if (panel->CanChooseClass(slot))
+            {
+                PerformAction(g_classCommands[slot], 0);
+                return 1;
+            }
             if (keynum == '0') { PerformAction(0, 0); return 1; }
             return 0;
         }
@@ -1060,7 +1427,12 @@ private:
         if (m_panelCount < (int)(sizeof(m_panels) / sizeof(m_panels[0]))) m_panels[m_panelCount++] = panel;
         return panel;
     }
-    void HideAllPanels() { for (int i = 0; i < m_panelCount; ++i) m_panels[i]->setVisible(false); }
+    void HideAllPanels()
+    {
+        m_backdrop->setVisible(false);
+        for (int i = 0; i < m_panelCount; ++i)
+            m_panels[i]->setVisible(false);
+    }
     int ShowCommandNode(int node, int depth, int anchorRow, bool reset)
     {
         if (depth < 0 || depth >= MAX_COMMAND_MENU_DEPTH ||
@@ -1130,14 +1502,13 @@ private:
                 int resourceX = 0, resourceY = 0;
                 if (m_panels[i]->GetResourcePosition(resourceX, resourceY))
                 {
-                    int canvasX = (m_width - LayoutValue(640)) / 2;
-                    int canvasY = (m_height - LayoutValue(480)) / 2;
-                    if (canvasX < 0) canvasX = 0;
-                    if (canvasY < 0) canvasY = 0;
+                    const int canvasX = CanvasOrigin(m_width, 640);
+                    const int canvasY = CanvasOrigin(m_height, 480);
                     m_panels[i]->setPos(canvasX + resourceX, canvasY + resourceY);
                 }
                 else
-                    m_panels[i]->setPos((m_width - wide) / 2, (m_height - tall) / 2);
+                    m_panels[i]->setPos((m_width - wide) / 2,
+                        CanvasOrigin(m_height, 480) + LayoutValue(20));
             }
         }
     }
@@ -1151,6 +1522,7 @@ private:
     int m_width, m_height, m_currentMenu, m_team;
     const BuyEntry* m_currentEntries;
     int m_currentEntryCount, m_commandNode, m_commandPage, m_commandDepth;
+    CMenuBackdrop* m_backdrop;
     CCSMenuPanel* m_panels[24]; int m_panelCount;
     CCSMenuPanel *m_teamMenu, *m_tClassMenu, *m_ctClassMenu, *m_buyRoot;
     CCSMenuPanel *m_pistolsT, *m_pistolsCT, *m_shotgunsT, *m_shotgunsCT, *m_riflesT, *m_riflesCT;
