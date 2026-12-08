@@ -150,6 +150,9 @@
     <ClCompile Include="weapon_inspect.cpp">
       <Filter>Исходные файлы\cl_dll</Filter>
     </ClCompile>
+    <ClCompile Include="spatial_audio.cpp">
+      <Filter>Исходные файлы\cl_dll</Filter>
+    </ClCompile>
     <ClCompile Include="death.cpp">
       <Filter>Исходные файлы\cl_dll</Filter>
     </ClCompile>
@@ -528,6 +531,9 @@
       <Filter>Файлы заголовков\cl_dll</Filter>
     </ClInclude>
     <ClInclude Include="weapon_inspect.h">
+      <Filter>Файлы заголовков\cl_dll</Filter>
+    </ClInclude>
+    <ClInclude Include="spatial_audio.h">
       <Filter>Файлы заголовков\cl_dll</Filter>
     </ClInclude>
     <ClInclude Include="demo.h">

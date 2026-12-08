@@ -15,6 +15,7 @@
 #include <vgui/MouseCode.h>
 #include <tier1/KeyValues.h>
 
+#include <cstdio>
 #include <math.h>
 #include <string.h>
 
@@ -30,6 +31,37 @@ void CS16_MarkMenuEscapeHandled(void);
 
 namespace
 {
+bool CloseSettingsForKeyCode(int code)
+{
+    using namespace vgui2;
+    char key[4]{};
+    if (code >= KEY_0 && code <= KEY_9)
+        key[0] = static_cast<char>('0' + code - KEY_0);
+    else if (code >= KEY_A && code <= KEY_Z)
+        key[0] = static_cast<char>('A' + code - KEY_A);
+    else if (code >= KEY_F1 && code <= KEY_F12)
+        std::snprintf(key, sizeof(key), "F%d", code - KEY_F1 + 1);
+    else if (code >= KEY_PAD_0 && code <= KEY_RIGHT)
+    {
+        // GoldSrc binding names in VGUI2 key order. Steam's
+        // IInput::GetKeyCodeText can fault while dispatching the popup message.
+        constexpr const char* names[]{
+            "KP_INS", "KP_END", "KP_DOWNARROW", "KP_PGDN", "KP_LEFTARROW",
+            "KP_5", "KP_RIGHTARROW", "KP_HOME", "KP_UPARROW", "KP_PGUP",
+            "KP_SLASH", "*", "KP_MINUS", "KP_PLUS", "KP_ENTER", "KP_DEL",
+            "[", "]", "SEMICOLON", "'", "`", ",", ".", "/", "\\", "-", "=",
+            "ENTER", "SPACE", "BACKSPACE", "TAB", "CAPSLOCK", "KP_NUMLOCK", "ESCAPE",
+            "SCROLLLOCK", "INS", "DEL", "HOME", "END", "PGUP", "PGDN", "PAUSE",
+            "SHIFT", "SHIFT", "ALT", "ALT", "CTRL", "CTRL", nullptr, nullptr, nullptr,
+            "UPARROW", "LEFTARROW", "DOWNARROW", "RIGHTARROW"
+        };
+        static_assert(sizeof(names) / sizeof(names[0]) == KEY_RIGHT - KEY_PAD_0 + 1);
+        const char* name = names[code - KEY_PAD_0];
+        return name && CS16VGUI_CloseSettingsByBinding(name);
+    }
+    return key[0] && CS16VGUI_CloseSettingsByBinding(key);
+}
+
 enum
 {
     CS_MENU_TEAM = 2,
@@ -1167,14 +1199,8 @@ public:
                 if (code >= 0 && code < Count(keys) && CS16VGUI_CloseSettingsByBinding(keys[code]))
                     return;
             }
-            else if (!_stricmp(name, "KeyCodePressed") && code > vgui2::KEY_NONE &&
-                code < vgui2::KEY_LAST && m_input)
-            {
-                char key[32]{};
-                m_input->GetKeyCodeText(static_cast<vgui2::KeyCode>(code), key, sizeof(key));
-                if (key[0] && CS16VGUI_CloseSettingsByBinding(key))
-                    return;
-            }
+            else if (!_stricmp(name, "KeyCodePressed") && CloseSettingsForKeyCode(code))
+                return;
         }
 
         if (name && (!_stricmp(name, "MousePressed") ||

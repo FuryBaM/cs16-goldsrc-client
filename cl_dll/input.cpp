@@ -23,6 +23,7 @@ extern "C"
 #include "cs_vgui.h"
 #include "keydefs.h"
 #include "weapon_inspect.h"
+#include "spatial_audio.h"
 #include "platform/steam_integration.h"
 #include "platform/discord_rpc.h"
 
@@ -1077,6 +1078,7 @@ void CL_DLLEXPORT HUD_Shutdown( void )
 //	RecClShutdown();
 
 	CS16Discord_Shutdown();
+	CS16HRTF_Shutdown();
 	CS16Steam_Shutdown();
 	CS16VGUI_Shutdown();
 	CS16VGUI2_ShutdownViewport();

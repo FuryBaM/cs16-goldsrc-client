@@ -42,6 +42,7 @@
 #include "pm_defs.h"
 #include "ev_hldm.h"
 #include "com_weapons.h"
+#include "spatial_audio.h"
 
 #ifndef PITCH
 // MOVEMENT INFO
@@ -56,7 +57,7 @@
 #define DECLARE_EVENT( x ) void EV_##x( struct event_args_s *args )
 #define HOOK_EVENT( x, y ) gEngfuncs.pfnHookEvent( "events/" #x ".sc", EV_##y )
 
-#define PLAY_EVENT_SOUND( x ) gEngfuncs.pEventAPI->EV_PlaySound( idx, origin, CHAN_WEAPON, (x), VOL_NORM, ATTN_NORM, 0, 94 + gEngfuncs.pfnRandomLong( 0, 15 ) )
+#define PLAY_EVENT_SOUND( x ) CS16HRTF_WeaponSound( idx, origin, (x), 94 + gEngfuncs.pfnRandomLong( 0, 15 ) )
 
 
 // enable it until fix isn't applied in Xash3D

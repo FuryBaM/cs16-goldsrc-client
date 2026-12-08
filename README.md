@@ -364,6 +364,25 @@ crosshair_reset
 The imported profile uses CS 1.6 weapon spread and recoil. Older CS:GO styles
 are converted to the corresponding CS2 styles.
 
+### Headphone HRTF
+
+Open `cs_settings` and select **Audio → Headphone HRTF**. This optional mode
+uses OpenAL Soft to spatialize your predicted footsteps and weapon sounds played
+by the client. GoldSrc still mixes server-driven sounds, including other
+players' server-driven footsteps, on its usual audio path.
+
+To install the runtime, extract `bin/Win32/soft_oal.dll` from the official
+[OpenAL Soft binaries](https://github.com/kcat/openal-soft/releases/tag/1.25.1)
+and place it beside `client.dll` as `cstrike/cl_dlls/cs16_openal.dll`. The
+mode is off by default. If the runtime or HRTF-capable output is unavailable,
+eligible sounds fall back to GoldSrc and the Audio tab shows the reason.
+
+```cfg
+cl_hrtf 1
+hrtf_status
+cl_hrtf 0
+```
+
 ### Radar
 
 ```cfg

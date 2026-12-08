@@ -16,6 +16,8 @@ public:
     void Copy();
 
 private:
+    enum class Tab { Crosshair, Audio };
+    Tab m_tab = Tab::Crosshair;
     const char* m_status = "";
     bool m_error = false;
     int m_slider = -1;
