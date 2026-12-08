@@ -132,6 +132,9 @@
     <ClCompile Include="ui\vgui2\cs_vgui2_client.cpp">
       <Filter>Исходные файлы\ui\vgui2</Filter>
     </ClCompile>
+    <ClCompile Include="ui\vgui2\settings_overlay.cpp">
+      <Filter>Исходные файлы\ui\vgui2</Filter>
+    </ClCompile>
     <ClCompile Include="ui\vgui1\cs_vgui_viewport.cpp">
       <Filter>Исходные файлы\ui\vgui1</Filter>
     </ClCompile>
@@ -507,6 +510,9 @@
       <Filter>Файлы заголовков\ui\vgui2</Filter>
     </ClInclude>
     <ClInclude Include="ui\vgui2\cs_vgui2_client.h">
+      <Filter>Файлы заголовков\ui\vgui2</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\vgui2\settings_overlay.h">
       <Filter>Файлы заголовков\ui\vgui2</Filter>
     </ClInclude>
     <ClInclude Include="ui\common\cs_localize.h">

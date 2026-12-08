@@ -62,6 +62,10 @@
       <AdditionalIncludeDirectories>$(SolutionDir)external\hl1_source_sdk\common;$(SolutionDir)external\hl1_source_sdk\public;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>MATHLIB_USE_C_ASSERT;NO_MALLOC_OVERRIDE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ClCompile Include="ui\vgui2\settings_overlay.cpp">
+      <AdditionalIncludeDirectories>$(SolutionDir)external\hl1_source_sdk\common;$(SolutionDir)external\hl1_source_sdk\public;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>MATHLIB_USE_C_ASSERT;NO_MALLOC_OVERRIDE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="ui\vgui1\cs_vgui_viewport.cpp" />
     <ClCompile Include="com_weapons.cpp" />
     <ClCompile Include="weapon_inspect.cpp" />
@@ -161,6 +165,7 @@
     <ClInclude Include="..\pm_shared\pm_shared.h" />
     <ClInclude Include="ammo.h" />
     <ClInclude Include="hud\crosshair_profile.h" />
+    <ClInclude Include="ui\vgui2\settings_overlay.h" />
     <ClInclude Include="ammohistory.h" />
     <ClInclude Include="camera.h" />
     <ClInclude Include="cl_dll.h" />

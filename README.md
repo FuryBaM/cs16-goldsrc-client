@@ -335,6 +335,14 @@ the pause menu only opens once nothing of the client's is left on screen.
 
 ### Crosshair
 
+Open the in-game client settings overlay with `cs_settings`. The same binding
+closes the overlay. Its Crosshair tab previews edits immediately and can paste
+CS:GO or CS2 codes from the clipboard and copy a CS2 code back.
+
+```cfg
+bind "F9" "cs_settings"
+```
+
 The crosshair stays pinned to the centre of the screen, as it does in the stock
 client. Set a positive scale to let it ride the recoil instead:
 

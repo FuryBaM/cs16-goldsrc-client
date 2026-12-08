@@ -21,6 +21,8 @@ int CS16VGUI2_IsViewportReady(void);
 int CS16VGUI2_ShowMenu(int menuId);
 void CS16VGUI2_HideMenu(void);
 int CS16VGUI2_IsMenuVisible(void);
+int CS16VGUI2_IsSettingsVisible(void);
+int CS16VGUI2_ToggleSettings(void);
 int CS16VGUI2_GetCurrentMenu(void);
 int CS16VGUI2_KeyInput(int down, int keynum, const char* currentBinding);
 void CS16VGUI2_SetTeam(int team);

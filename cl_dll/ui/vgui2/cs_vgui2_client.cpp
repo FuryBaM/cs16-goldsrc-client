@@ -2,6 +2,7 @@
 #include "cs_vgui2_client.h"
 #include "cs_vgui.h"
 #include "menu_preview.h"
+#include "settings_overlay.h"
 
 #include <vgui/IClientPanel.h>
 #include <vgui/Cursor.h>
@@ -21,6 +22,7 @@ extern "C" void CS16VGUI_ClientCommand(const char* command);
 extern "C" void CS16VGUI_SetMouseVisible(int visible);
 extern "C" void CS16VGUI_Print(const char* text);
 extern "C" void CS16VGUI_Trace(const char* stage);
+extern "C" int CS16VGUI_CloseSettingsByBinding(const char* key);
 extern "C" void CS16VGUI_ScoreboardMousePressed(int x, int y, int rightButton);
 extern "C" void CS16VGUI_DrawBitmapCharacter(int x, int y, int ch, int r, int g, int b);
 extern "C" void CS16VGUI_FillHudRect(int x, int y, int wide, int tall, int r, int g, int b, int a);
@@ -40,6 +42,7 @@ enum
     CS_MENU_BUY_SMG = 32,
     CS_MENU_BUY_MACHINEGUN = 33,
     CS_MENU_BUY_EQUIPMENT = 34,
+    CS_MENU_SETTINGS = 1000,
     CS_TEAM_T = 1,
     CS_TEAM_CT = 2,
     MAX_MENU_ENTRIES = 16,
@@ -827,16 +830,22 @@ public:
             AddBuyList(m_team == CS_TEAM_CT ? g_equipmentCT : g_equipmentT,
                 m_team == CS_TEAM_CT ? Count(g_equipmentCT) : Count(g_equipmentT));
             break;
+        case CS_MENU_SETTINGS:
+            m_settings.Open();
+            break;
         default:
             m_currentMenu = 0;
             return false;
         }
 
-        if (menuId != CS_MENU_BUY)
-            Add("0  CANCEL", NULL, 0, 0);
-        LoadMenuResource(menuId);
-        ConfigureInformationPanel(menuId);
-        ApplyMenuRules(menuId);
+        if (menuId != CS_MENU_SETTINGS)
+        {
+            if (menuId != CS_MENU_BUY)
+                Add("0  CANCEL", NULL, 0, 0);
+            LoadMenuResource(menuId);
+            ConfigureInformationPanel(menuId);
+            ApplyMenuRules(menuId);
+        }
         if (!wasVisible)
         {
             ResizeToScreen();
@@ -859,6 +868,7 @@ public:
     }
 
     bool IsMenuVisible() const { return m_visible; }
+    bool IsSettingsVisible() const { return m_visible && m_currentMenu == CS_MENU_SETTINGS; }
     int GetCurrentMenu() const { return m_visible ? m_currentMenu : 0; }
 
     int GetHudFontTall()
@@ -942,6 +952,19 @@ public:
         if (keynum >= 'a' && keynum <= 'z')
             keynum -= 'a' - 'A';
 
+        if (IsSettingsVisible())
+        {
+            if (m_input && (m_input->IsKeyDown(vgui2::KEY_LCONTROL) ||
+                m_input->IsKeyDown(vgui2::KEY_RCONTROL)))
+            {
+                if (keynum == 'V')
+                    m_settings.Paste();
+                else if (keynum == 'C')
+                    m_settings.Copy();
+            }
+            return true;
+        }
+
         // Stock buy submenus do not display Back in their .res, but GoldSrc
         // still accepts slot 9 as the keyboard shortcut to the root buy menu.
         if (keynum == '9' && m_currentMenu >= CS_MENU_BUY_PISTOL &&
@@ -979,6 +1002,15 @@ public:
         m_surface->SetCursor(vgui2::dc_arrow);
         if (m_visible && m_input)
         {
+            if (IsSettingsVisible())
+            {
+                int x, y, wide, tall;
+                m_input->GetCursorPos(x, y);
+                m_surface->GetScreenSize(wide, tall);
+                m_settings.Drag(x, wide, m_input->IsMouseDown(vgui2::MOUSE_LEFT));
+                Repaint();
+                return;
+            }
             UpdateHoveredEntry();
             const bool enabled = CS16MenuPreview_Enabled() != 0;
             if (HasModelPreviewToggle() && (enabled || enabled != m_previewEnabled))
@@ -996,6 +1028,16 @@ public:
 
         m_surface->PushMakeCurrent(m_vpanel, false);
         EnsureFonts();
+        if (IsSettingsVisible())
+        {
+            int wide, tall, x = -1, y = -1;
+            m_surface->GetScreenSize(wide, tall);
+            if (m_input)
+                m_input->GetCursorPos(x, y);
+            m_settings.Paint(m_surface, wide, tall, x, y, m_titleFont, m_infoFont);
+            m_surface->PopMakeCurrent(m_vpanel);
+            return;
+        }
         UpdateBuyLayout();
 
         int left = 0, top = 0;
@@ -1114,6 +1156,25 @@ public:
                     CS16VGUI_ScoreboardMousePressed(x, y, code == vgui2::MOUSE_RIGHT);
             }
             return;
+        }
+
+        if (name && IsSettingsVisible())
+        {
+            const int code = const_cast<KeyValues*>(params)->GetInt("code", -1);
+            if (!_stricmp(name, "MousePressed") || !_stricmp(name, "MouseDoublePressed"))
+            {
+                const char* keys[]{"MOUSE1", "MOUSE2", "MOUSE3", "MOUSE4", "MOUSE5"};
+                if (code >= 0 && code < Count(keys) && CS16VGUI_CloseSettingsByBinding(keys[code]))
+                    return;
+            }
+            else if (!_stricmp(name, "KeyCodePressed") && code > vgui2::KEY_NONE &&
+                code < vgui2::KEY_LAST && m_input)
+            {
+                char key[32]{};
+                m_input->GetKeyCodeText(static_cast<vgui2::KeyCode>(code), key, sizeof(key));
+                if (key[0] && CS16VGUI_CloseSettingsByBinding(key))
+                    return;
+            }
         }
 
         if (name && (!_stricmp(name, "MousePressed") ||
@@ -1541,6 +1602,16 @@ private:
         int x = 0;
         int y = 0;
         m_input->GetCursorPos(x, y);
+        if (IsSettingsVisible())
+        {
+            int wide, tall;
+            m_surface->GetScreenSize(wide, tall);
+            if (m_settings.Press(x, y, wide, tall))
+                HideMenu();
+            else
+                Repaint();
+            return;
+        }
         if (HasModelPreviewToggle())
         {
             int left, top;
@@ -2483,6 +2554,7 @@ private:
     int m_mapInfoX, m_mapInfoY, m_mapInfoWide, m_mapInfoTall;
     int m_previewTexture;
     int m_modelPreviewTexture = 0;
+    CCS16SettingsOverlay m_settings;
     unsigned m_modelPreviewRevision = 0;
     bool m_previewEnabled = false;
     int m_loadedPreviewEntry;
@@ -2561,6 +2633,7 @@ public:
     bool ShowMenu(int menuId) { return IsReady() && m_viewport.ShowMenu(menuId); }
     void HideMenu() { if (IsReady()) m_viewport.HideMenu(); }
     bool IsMenuVisible() const { return IsReady() && m_viewport.IsMenuVisible(); }
+    bool IsSettingsVisible() const { return IsReady() && m_viewport.IsSettingsVisible(); }
     int GetCurrentMenu() const { return IsReady() ? m_viewport.GetCurrentMenu() : 0; }
     int GetHudFontTall() { return IsReady() ? m_viewport.GetHudFontTall() : 0; }
     bool KeyInput(int keynum) { return IsReady() && m_viewport.KeyInput(keynum); }
@@ -2644,6 +2717,21 @@ extern "C" int CS16VGUI2_ShowMenu(int menuId)
     return g_clientVGUI.ShowMenu(menuId) ? 1 : 0;
 }
 
+extern "C" int CS16VGUI2_IsSettingsVisible()
+{
+    return g_clientVGUI.IsSettingsVisible() ? 1 : 0;
+}
+
+extern "C" int CS16VGUI2_ToggleSettings()
+{
+    if (g_clientVGUI.IsSettingsVisible())
+    {
+        g_clientVGUI.HideMenu();
+        return 1;
+    }
+    return g_clientVGUI.ShowMenu(CS_MENU_SETTINGS) ? 1 : 0;
+}
+
 extern "C" void CS16VGUI2_HideMenu(void)
 {
     g_clientVGUI.HideMenu();
@@ -2664,8 +2752,10 @@ extern "C" int CS16VGUI2_GetCurrentMenu(void)
     return g_clientVGUI.GetCurrentMenu();
 }
 
-extern "C" int CS16VGUI2_KeyInput(int down, int keynum, const char*)
+extern "C" int CS16VGUI2_KeyInput(int down, int keynum, const char* binding)
 {
+    if (binding && g_clientVGUI.IsSettingsVisible() && !_stricmp(binding, "cs_settings"))
+        return 0;
     return down && g_clientVGUI.KeyInput(keynum) ? 1 : 0;
 }
 

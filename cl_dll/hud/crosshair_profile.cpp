@@ -14,34 +14,11 @@ constexpr char Alphabet[] = "ABCDEFGHJKLMNOPQRSTUVWXYZabcdefhijkmnopqrstuvwxyz23
 constexpr int Radix = sizeof(Alphabet) - 1;
 constexpr int LegacySize = 18;
 constexpr int CodeSize = 32;
-constexpr int CodeDigits = 44;
-constexpr int CodeCapacity = CodeDigits + 3;
+constexpr int CodeCapacity = CS16CrosshairCodeCapacity;
+constexpr int CodeDigits = CodeCapacity - 3;
 using Payload = std::array<unsigned char, CodeSize>;
-
-struct Color { int r, g, b, a; };
-
-struct Profile
-{
-    int height = 480;
-    int style = 4;
-    int gap = 2;
-    int length = 4;
-    int thickness = 1;
-    Color color{50, 250, 50, 255};
-    Color outline{0, 0, 0, 255};
-    int outlineMode = 0;
-    int spreadLimit = 255;
-    int splitDistance = 3;
-    int splitInner = 100;
-    int splitOuter = 50;
-    int splitRatio = 30;
-    int scopeDot = 100;
-    bool scopeColor = false;
-    bool dot = false;
-    bool tee = false;
-    bool recoil = false;
-    bool weaponGap = false;
-};
+using Color = CS16CrosshairColor;
+using Profile = CS16CrosshairProfile;
 
 char Setting[] = "cl_crosshair_code";
 const cvar_t* g_setting;
@@ -278,49 +255,41 @@ void ImportCommand()
         gEngfuncs.Con_Printf("Usage: crosshair_import <CSGO-... or CS... code>\n");
         return;
     }
-    char* code = gEngfuncs.Cmd_Argv(1);
-    Profile profile;
-    if (!Decode(code, profile))
+    if (!CS16Crosshair_Import(gEngfuncs.Cmd_Argv(1)))
     {
         gEngfuncs.Con_Printf("Invalid or unsupported crosshair code.\n");
         return;
     }
-    gEngfuncs.Cvar_Set(Setting, code);
     gEngfuncs.Con_Printf("Crosshair imported.\n");
 }
 
 void ExportCommand()
 {
-    const auto* profile = ActiveProfile();
-    if (!profile)
+    char code[CodeCapacity];
+    if (!CS16Crosshair_Export(code))
     {
         gEngfuncs.Con_Printf("Import a crosshair before exporting a CS2 code.\n");
         return;
     }
-    char code[CodeCapacity];
-    Encode(*profile, code);
     gEngfuncs.Con_Printf("CS2 crosshair: %s\n", code);
-}
-
-void ResetCommand()
-{
-    gEngfuncs.Cvar_Set(Setting, "");
 }
 
 struct Rect { int x, y, w, h; };
 
 struct Painter
 {
-    int width, height;
+    Rect clip;
     const Profile& profile;
+    CS16CrosshairFill fill;
+    void* context;
 
     void Fill(Rect r, const Color& color, int opacity = 100) const
     {
-        const int left = max(0, r.x), top = max(0, r.y);
-        const int right = min(width, r.x + r.w), bottom = min(height, r.y + r.h);
+        const int left = max(clip.x, r.x), top = max(clip.y, r.y);
+        const int right = min(clip.x + clip.w, r.x + r.w), bottom = min(clip.y + clip.h, r.y + r.h);
         if (right > left && bottom > top && opacity > 0)
-            FillRGBABlend(left, top, right - left, bottom - top,
-                color.r, color.g, color.b, color.a * opacity / 100);
+            fill(context, left, top, right - left, bottom - top,
+                {color.r, color.g, color.b, color.a * opacity / 100});
     }
 
     void Stroke(Rect r, int opacity = 100) const
@@ -382,8 +351,8 @@ struct Painter
     {
         const auto ring = [&](int outer, int inner, int ox, int oy, const Color& color)
         {
-            const int lastRow = min(outer, height - 1 - oy);
-            for (int row = max(-outer, -oy); row <= lastRow; ++row)
+            const int lastRow = min(outer, clip.y + clip.h - 1 - oy);
+            for (int row = max(-outer, clip.y - oy); row <= lastRow; ++row)
             {
                 const int edge = static_cast<int>(sqrtf(float(outer) * outer - float(row) * row));
                 if (abs(row) >= inner)
@@ -404,42 +373,20 @@ struct Painter
         ring(radius, max(0, radius - thick), x, y, profile.color);
     }
 };
-}
 
-void CS16Crosshair_Init()
+void DrawProfile(const Profile& profile, Rect clip, int screenHeight, int x, int y,
+    float movement, float shots, int weaponGap, CS16CrosshairFill fill, void* context)
 {
-    g_setting = CVAR_CREATE(Setting, "", FCVAR_ARCHIVE);
-    gEngfuncs.pfnAddCommand("crosshair_import", ImportCommand);
-    gEngfuncs.pfnAddCommand("crosshair_export", ExportCommand);
-    gEngfuncs.pfnAddCommand("crosshair_reset", ResetCommand);
-}
-
-bool CS16Crosshair_Active()
-{
-    return ActiveProfile() != nullptr;
-}
-
-bool CS16Crosshair_Draw(int width, int height, float movement, float shots, int weaponGap, bool visible)
-{
-    const auto* profile = ActiveProfile();
-    if (!profile || width <= 0 || height <= 0)
-        return false;
-    if (!visible)
-        return true;
-    const Painter paint{width, height, *profile};
-    const float scale = static_cast<float>(height) / profile->height;
+    const Painter paint{clip, profile, fill, context};
+    const float scale = static_cast<float>(screenHeight) / profile.height;
     const auto px = [scale](float value) { return static_cast<int>(lroundf(value * scale)); };
-    const int thick = max(1, px(static_cast<float>(profile->thickness)));
-    const int length = px(static_cast<float>(profile->length));
-    const int style = profile->style;
-    int dx = 0, dy = 0;
-    if (profile->recoil)
-        CS16Crosshair_RecoilOffset(width, height, 1.0f, dx, dy);
-    const int x = width / 2 + dx, y = height / 2 + dy;
-    const float spread = (style == 5 ? shots : movement + shots) * height / 480.0f;
-    const int dynamic = min(px(static_cast<float>(profile->spreadLimit)), static_cast<int>(lroundf(spread)));
-    const int base = px(static_cast<float>(profile->gap)) +
-        (profile->weaponGap ? (weaponGap - 4) * height / 480 : 0);
+    const int thick = max(1, px(static_cast<float>(profile.thickness)));
+    const int length = px(static_cast<float>(profile.length));
+    const int style = profile.style;
+    const float spread = (style == 5 ? shots : movement + shots) * screenHeight / 480.0f;
+    const int dynamic = min(px(static_cast<float>(profile.spreadLimit)), static_cast<int>(lroundf(spread)));
+    const int base = px(static_cast<float>(profile.gap)) +
+        (profile.weaponGap ? (weaponGap - 4) * screenHeight / 480 : 0);
     const bool moves = style == 0 || style == 1 || style == 2 || style == 5 || style == 7;
     const int gap = base + (moves ? dynamic : 0);
 
@@ -447,7 +394,7 @@ bool CS16Crosshair_Draw(int width, int height, float movement, float shots, int 
     {
     case 1:
     case 3:
-        paint.Circle(x, y, bound(thick, gap, max(width, height)), thick);
+        paint.Circle(x, y, bound(thick, gap, max(clip.w, clip.h)), thick);
         break;
     case 6:
         break;
@@ -461,20 +408,103 @@ bool CS16Crosshair_Draw(int width, int height, float movement, float shots, int 
         break;
     default:
     {
-        const int threshold = px(static_cast<float>(profile->splitDistance));
-        const int outer = length * profile->splitRatio / 100;
+        const int threshold = px(static_cast<float>(profile.splitDistance));
+        const int outer = length * profile.splitRatio / 100;
         if (style == 2 && dynamic > threshold && outer > 0)
         {
             const int inner = length - outer;
-            paint.Cross(x, y, base + threshold, inner, thick, profile->splitInner);
-            paint.Cross(x, y, gap + inner, outer, thick, profile->splitOuter);
+            paint.Cross(x, y, base + threshold, inner, thick, profile.splitInner);
+            paint.Cross(x, y, gap + inner, outer, thick, profile.splitOuter);
         }
         else
             paint.Cross(x, y, gap, length, thick);
         break;
     }
     }
-    if (profile->dot || style == 6)
+    if (profile.dot || style == 6)
         paint.Stroke({x - thick / 2, y - thick / 2, thick, thick});
+}
+}
+
+void CS16Crosshair_Init()
+{
+    g_setting = CVAR_CREATE(Setting, "", FCVAR_ARCHIVE);
+    gEngfuncs.pfnAddCommand("crosshair_import", ImportCommand);
+    gEngfuncs.pfnAddCommand("crosshair_export", ExportCommand);
+    gEngfuncs.pfnAddCommand("crosshair_reset", CS16Crosshair_Reset);
+}
+
+bool CS16Crosshair_Active()
+{
+    return ActiveProfile() != nullptr;
+}
+
+CS16CrosshairProfile CS16Crosshair_GetProfile()
+{
+    const auto* active = ActiveProfile();
+    return active ? *active : Profile{};
+}
+
+void CS16Crosshair_Apply(const CS16CrosshairProfile& profile)
+{
+    char code[CodeCapacity];
+    Encode(profile, code);
+    gEngfuncs.Cvar_Set(Setting, code);
+}
+
+bool CS16Crosshair_Import(const char* code)
+{
+    if (!code)
+        return false;
+    char clean[CodeCapacity];
+    code += strspn(code, " \t\r\n");
+    const size_t length = strcspn(code, " \t\r\n");
+    if (!length || length >= CodeCapacity || code[length + strspn(code + length, " \t\r\n")])
+        return false;
+    memcpy(clean, code, length);
+    clean[length] = '\0';
+    Profile profile;
+    if (!Decode(clean, profile))
+        return false;
+    gEngfuncs.Cvar_Set(Setting, clean);
+    return true;
+}
+
+bool CS16Crosshair_Export(char (&code)[CS16CrosshairCodeCapacity])
+{
+    const auto* profile = ActiveProfile();
+    if (!profile)
+        return false;
+    Encode(*profile, code);
+    return true;
+}
+
+void CS16Crosshair_Reset()
+{
+    gEngfuncs.Cvar_Set(Setting, "");
+}
+
+void CS16Crosshair_Preview(const CS16CrosshairProfile& profile, int x, int y,
+    int width, int height, int screenHeight, CS16CrosshairFill fill, void* context)
+{
+    DrawProfile(profile, {x, y, width, height}, screenHeight, x + width / 2, y + height / 2,
+        0.0f, 0.0f, 4, fill, context);
+}
+
+bool CS16Crosshair_Draw(int width, int height, float movement, float shots, int weaponGap, bool visible)
+{
+    const auto* profile = ActiveProfile();
+    if (!profile || width <= 0 || height <= 0)
+        return false;
+    if (!visible)
+        return true;
+    int dx = 0, dy = 0;
+    if (profile->recoil)
+        CS16Crosshair_RecoilOffset(width, height, 1.0f, dx, dy);
+    DrawProfile(*profile, {0, 0, width, height}, height, width / 2 + dx, height / 2 + dy,
+        movement, shots, weaponGap,
+        [](void*, int x, int y, int w, int h, const Color& color) {
+            FillRGBABlend(x, y, w, h, color.r, color.g, color.b, color.a);
+        }, nullptr);
     return true;
 }

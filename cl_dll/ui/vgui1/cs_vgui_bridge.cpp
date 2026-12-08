@@ -45,6 +45,12 @@ bool g_vguiDisabledForSession = false;
 bool g_vguiCommandsRegistered = false;
 bool g_commandMenuPressed = false;
 float g_commandMenuOpenTime = 0.0f;
+double g_settingsCloseTime = -1.0;
+
+double SettingsTime()
+{
+    return gEngfuncs.GetAbsoluteTime ? gEngfuncs.GetAbsoluteTime() : gEngfuncs.GetClientTime();
+}
 
 bool CS16VGUI_IsEnabledByCvar()
 {
@@ -457,6 +463,22 @@ void CS16VGUI_TestBuy_f()
 {
     if (!CS16VGUI_ShowMenu(28))
         CS16VGUI_Print("[CS16 GoldSrc] VGUI1 buy menu is unavailable.\n");
+}
+
+void CS16VGUI_Settings_f()
+{
+    // Some engine builds forward the same press after VGUI has closed the panel.
+    const double sinceClose = SettingsTime() - g_settingsCloseTime;
+    if (g_settingsCloseTime >= 0.0 && sinceClose >= 0.0 && sinceClose < 0.08)
+        return;
+    if (!CS16VGUI2_IsViewportReady())
+    {
+        CS16VGUI_Print("[CS16 GoldSrc] The settings overlay requires VGUI2.\n");
+        return;
+    }
+    if (!CS16VGUI2_IsSettingsVisible())
+        CS16VGUI_HideMenu();
+    CS16VGUI2_ToggleSettings();
 }
 
 void CS16VGUI_CommandMenuPress_f()
@@ -1083,6 +1105,7 @@ extern "C" void CS16VGUI_ResetSession(void)
         gEngfuncs.pfnAddCommand("cs_vgui_class_ct", CS16VGUI_TestClassCT_f);
         gEngfuncs.pfnAddCommand("cs_vgui_buy", CS16VGUI_TestBuy_f);
         gEngfuncs.pfnAddCommand("cs_vgui_hide", CS16VGUI_Hide_f);
+        gEngfuncs.pfnAddCommand("cs_settings", CS16VGUI_Settings_f);
         gEngfuncs.pfnAddCommand("cs_vgui_reload_commandmenu", CS16VGUI_ReloadCommandMenu_f);
         gEngfuncs.pfnAddCommand("+commandmenu", CS16VGUI_CommandMenuPress_f);
         gEngfuncs.pfnAddCommand("-commandmenu", CS16VGUI_CommandMenuRelease_f);
@@ -1092,6 +1115,7 @@ extern "C" void CS16VGUI_ResetSession(void)
     ResetCommandMenuData();
     g_commandMenuPressed = false;
     g_commandMenuOpenTime = 0.0f;
+    g_settingsCloseTime = -1.0;
     g_vguiDisabledForSession = false;
     CS16VGUI_HideMenu();
 }
@@ -1151,8 +1175,8 @@ extern "C" int CS16VGUI_ShowMenu(int menuId)
 
 extern "C" int CS16VGUI_IsMenuVisible(void)
 {
-    if (!g_vguiDisabledForSession && CS16VGUI_IsEnabledByCvar() &&
-        CS16VGUI2_IsMenuVisible())
+    if (CS16VGUI2_IsSettingsVisible() ||
+        (!g_vguiDisabledForSession && CS16VGUI_IsEnabledByCvar() && CS16VGUI2_IsMenuVisible()))
         return 1;
 
 #if defined(_CS16CLIENT_ENABLE_VGUI1)
@@ -1163,6 +1187,16 @@ extern "C" int CS16VGUI_IsMenuVisible(void)
 #endif
 
     return 0;
+}
+
+extern "C" int CS16VGUI_CloseSettingsByBinding(const char* key)
+{
+    const char* bound = gEngfuncs.Key_LookupBinding ? gEngfuncs.Key_LookupBinding("cs_settings") : nullptr;
+    if (!bound || _stricmp(bound, key) || !CS16VGUI2_IsSettingsVisible())
+        return 0;
+    g_settingsCloseTime = SettingsTime();
+    CS16VGUI2_HideMenu();
+    return 1;
 }
 
 extern "C" int CS16VGUI_GetCurrentMenu(void)
@@ -1199,7 +1233,8 @@ extern "C" void CS16VGUI_DisableForSession(void)
 
 extern "C" int CS16VGUI_KeyInput(int down, int keynum, const char* currentBinding)
 {
-    if (!g_vguiDisabledForSession && CS16VGUI_IsEnabledByCvar() &&
+    if ((CS16VGUI2_IsSettingsVisible() ||
+        (!g_vguiDisabledForSession && CS16VGUI_IsEnabledByCvar())) &&
         CS16VGUI2_KeyInput(down, keynum, currentBinding))
     {
         if (down && keynum == 27)
