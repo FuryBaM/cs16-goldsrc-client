@@ -197,6 +197,39 @@ static bool HasSteamProfile( unsigned long long steamId )
 		static_cast<unsigned int>( steamId ) != 0;
 }
 
+static bool IsBotPlayer( int playerIndex )
+{
+	const char* bot = gEngfuncs.PlayerInfo_ValueForKey( playerIndex, "*bot" );
+	return bot && atoi( bot ) > 0;
+}
+
+static bool GetVoiceMuteId( int playerIndex, const hud_player_info_t& info, char outId[16] )
+{
+	if ( info.thisplayer || IsBotPlayer( playerIndex ) ||
+		playerIndex < 1 || playerIndex > VOICE_MAX_PLAYERS ||
+		!GetClientVoiceMgr() || !gEngfuncs.GetPlayerUniqueID )
+		return false;
+
+	return gEngfuncs.GetPlayerUniqueID( playerIndex, outId ) != 0;
+}
+
+bool CHudScoreboard :: MatchesSelectedPlayer( const hud_player_info_t& player ) const
+{
+	if ( m_selectedPlayer < 1 || m_selectedPlayer >= MAX_PLAYERS ||
+		!player.name || !player.name[0] )
+		return false;
+	if ( m_selectedHasSteamProfile && player.m_nSteamID != m_selectedSteamId )
+		return false;
+	if ( m_selectedCanMuteVoice )
+	{
+		char currentVoiceId[16]{};
+		if ( !GetVoiceMuteId( m_selectedPlayer, player, currentVoiceId ) ||
+			memcmp( currentVoiceId, m_selectedVoiceId, sizeof( currentVoiceId ) ) != 0 )
+			return false;
+	}
+	return m_selectedHasSteamProfile || m_selectedCanMuteVoice;
+}
+
 bool CHudScoreboard :: CanUsePlayerMenu() const
 {
 	return m_bShowscoresHeld && !m_bForceDraw && !gHUD.m_Menu.m_fMenuDisplayed &&
@@ -221,6 +254,10 @@ bool CHudScoreboard :: LeavePlayerMenuMode()
 	m_playerMenuMode = false;
 	m_selectedPlayer = 0;
 	m_selectedSteamId = 0;
+	m_selectedHasSteamProfile = false;
+	m_selectedCanMuteVoice = false;
+	memset( m_selectedVoiceId, 0, sizeof( m_selectedVoiceId ) );
+	m_menuActionCount = 0;
 	m_pointerX = m_pointerY = -1;
 	CS16VGUI_SetScoreboardCursorVisible( 0 );
 	return true;
@@ -234,7 +271,8 @@ int CHudScoreboard :: PlayerAtCursor( int x, int y ) const
 	for ( int player = 1; player < MAX_PLAYERS; ++player )
 	{
 		const PlayerMenuRow& row = m_playerMenuRows[player];
-		if ( row.steamId && y >= row.top && y < row.bottom )
+		if ( ( row.hasSteamProfile || row.canMuteVoice ) &&
+			y >= row.top && y < row.bottom )
 			return player;
 	}
 	return 0;
@@ -254,28 +292,47 @@ void CHudScoreboard :: PlayerMenuClick( int x, int y, bool rightButton )
 	{
 		hud_player_info_t player{};
 		GetPlayerInfo( m_selectedPlayer, &player );
-		const bool currentPlayer = player.name && player.name[0] && player.m_nSteamID == m_selectedSteamId;
-		if ( !rightButton && currentPlayer && m_menuRowHeight > 0 &&
+		const bool currentPlayer = MatchesSelectedPlayer( player );
+		if ( !rightButton && currentPlayer && m_menuActionCount > 0 && m_menuRowHeight > 0 &&
 			x >= m_menuLeft && x < m_menuLeft + m_menuWidth &&
-			y >= m_menuTop && y < m_menuTop + 3 * m_menuRowHeight )
+			y >= m_menuTop && y < m_menuTop + ( 1 + m_menuActionCount ) * m_menuRowHeight )
 		{
 			const int row = ( y - m_menuTop ) / m_menuRowHeight;
-			if ( row == 1 )
+			if ( row >= 1 && row <= m_menuActionCount )
 			{
-				const unsigned long long steamId = m_selectedSteamId;
-				UserCmd_HideScores();
-				if ( !CS16Steam_OpenProfile( steamId ) )
-					gEngfuncs.pfnCenterPrint( "Could not open Steam profile" );
-			}
-			else if ( row == 2 )
-			{
-				const bool copied = CS16Steam_CopyProfileLink( m_selectedSteamId );
-				m_selectedPlayer = 0;
-				gEngfuncs.pfnCenterPrint( copied ? "Steam profile link copied" : "Could not copy profile link" );
+				const int action = m_menuActions[row - 1];
+				if ( action == ActionOpenSteamProfile )
+				{
+					const unsigned long long steamId = m_selectedSteamId;
+					UserCmd_HideScores();
+					if ( !CS16Steam_OpenProfile( steamId ) )
+						gEngfuncs.pfnCenterPrint( "Could not open Steam profile" );
+				}
+				else if ( action == ActionCopyProfileLink )
+				{
+					const bool copied = CS16Steam_CopyProfileLink( m_selectedSteamId );
+					m_selectedPlayer = 0;
+					m_menuActionCount = 0;
+					gEngfuncs.pfnCenterPrint( copied ? "Steam profile link copied" : "Could not copy profile link" );
+				}
+				else if ( action == ActionToggleVoiceMute )
+				{
+					CVoiceStatus* const voice = GetClientVoiceMgr();
+					const bool mute = voice && !voice->IsPlayerBlocked( m_selectedPlayer );
+					if ( voice )
+						voice->SetPlayerBlockedState( m_selectedPlayer, mute );
+					const bool applied = voice && voice->IsPlayerBlocked( m_selectedPlayer ) == mute;
+					m_selectedPlayer = 0;
+					m_menuActionCount = 0;
+					gEngfuncs.pfnCenterPrint( applied
+						? ( mute ? "Player voice muted" : "Player voice unmuted" )
+						: "Could not change voice mute" );
+				}
 			}
 			return;
 		}
 		m_selectedPlayer = 0;
+		m_menuActionCount = 0;
 	}
 
 	if ( rightButton )
@@ -287,45 +344,108 @@ void CHudScoreboard :: PlayerMenuClick( int x, int y, bool rightButton )
 
 	hud_player_info_t info{};
 	GetPlayerInfo( player, &info );
-	if ( !info.name || !info.name[0] || info.m_nSteamID != m_playerMenuRows[player].steamId )
+	const PlayerMenuRow& rowInfo = m_playerMenuRows[player];
+	if ( !info.name || !info.name[0] )
+		return;
+	if ( rowInfo.hasSteamProfile && info.m_nSteamID != rowInfo.steamId )
+		return;
+
+	char currentVoiceId[16]{};
+	if ( rowInfo.canMuteVoice &&
+		( !GetVoiceMuteId( player, info, currentVoiceId ) ||
+			memcmp( currentVoiceId, rowInfo.voiceId, sizeof( currentVoiceId ) ) != 0 ) )
+		return;
+
+	if ( !rowInfo.hasSteamProfile && !rowInfo.canMuteVoice )
 		return;
 
 	m_selectedPlayer = player;
-	m_selectedSteamId = info.m_nSteamID;
+	m_selectedSteamId = rowInfo.hasSteamProfile ? info.m_nSteamID : 0;
+	m_selectedHasSteamProfile = rowInfo.hasSteamProfile;
+	m_selectedCanMuteVoice = rowInfo.canMuteVoice;
+	if ( rowInfo.canMuteVoice )
+		memcpy( m_selectedVoiceId, currentVoiceId, sizeof( m_selectedVoiceId ) );
+	else
+		memset( m_selectedVoiceId, 0, sizeof( m_selectedVoiceId ) );
 	m_menuLeft = x + 8;
 	m_menuTop = y + 8;
 	m_menuRowHeight = 0;
+	m_menuActionCount = 0;
 }
-
-static const char* const g_profileActions[] = { "Open Steam profile", "Copy profile link" };
 
 void CHudScoreboard :: DrawPlayerMenu()
 {
 	if ( !m_selectedPlayer )
 		return;
-	if ( m_playerMenuRows[m_selectedPlayer].steamId != m_selectedSteamId )
+	if ( m_selectedPlayer < 1 || m_selectedPlayer >= MAX_PLAYERS )
 	{
 		m_selectedPlayer = 0;
+		m_menuActionCount = 0;
+		return;
+	}
+
+	const PlayerMenuRow& cached = m_playerMenuRows[m_selectedPlayer];
+	if ( cached.hasSteamProfile != m_selectedHasSteamProfile ||
+		( m_selectedHasSteamProfile && cached.steamId != m_selectedSteamId ) ||
+		cached.canMuteVoice != m_selectedCanMuteVoice ||
+		( m_selectedCanMuteVoice && memcmp( cached.voiceId, m_selectedVoiceId, sizeof( m_selectedVoiceId ) ) != 0 ) )
+	{
+		m_selectedPlayer = 0;
+		m_menuActionCount = 0;
 		return;
 	}
 
 	hud_player_info_t player{};
 	GetPlayerInfo( m_selectedPlayer, &player );
-	if ( !player.name || !player.name[0] || player.m_nSteamID != m_selectedSteamId )
+	if ( !MatchesSelectedPlayer( player ) )
+	{
+		m_selectedPlayer = 0;
+		m_menuActionCount = 0;
+		return;
+	}
+
+	const char* labels[3]{};
+	int count = 0;
+	if ( m_selectedHasSteamProfile )
+	{
+		m_menuActions[count] = ActionOpenSteamProfile;
+		labels[count++] = "Open Steam profile";
+		m_menuActions[count] = ActionCopyProfileLink;
+		labels[count++] = "Copy profile link";
+	}
+	if ( m_selectedCanMuteVoice )
+	{
+		CVoiceStatus* const voice = GetClientVoiceMgr();
+		const bool muted = voice && voice->IsPlayerBlocked( m_selectedPlayer );
+		m_menuActions[count] = ActionToggleVoiceMute;
+		labels[count++] = muted ? "Unmute voice" : "Mute voice";
+	}
+	m_menuActionCount = count;
+	if ( count <= 0 )
 	{
 		m_selectedPlayer = 0;
 		return;
 	}
 
 	const int inset = 8;
-	int openWidth, copyWidth, textHeight;
-	if ( !CS16VGUI2_GetHudStringSize( g_profileActions[0], &openWidth, &textHeight ) ||
-		!CS16VGUI2_GetHudStringSize( g_profileActions[1], &copyWidth, &textHeight ) )
-		return;
+	int maxContentWidth = 0;
+	int textHeight = 0;
+	int nameWidth = 0;
+	if ( CS16VGUI2_GetHudStringSize( player.name, &nameWidth, &textHeight ) )
+		maxContentWidth = min( nameWidth, 220 );
+	for ( int i = 0; i < count; ++i )
+	{
+		int itemWidth = 0;
+		int itemHeight = 0;
+		if ( !CS16VGUI2_GetHudStringSize( labels[i], &itemWidth, &itemHeight ) )
+			return;
+		maxContentWidth = max( maxContentWidth, itemWidth );
+		textHeight = max( textHeight, itemHeight );
+	}
 
-	m_menuWidth = min( ScreenWidth - 2 * inset, 2 * inset + max( openWidth, copyWidth ) );
+	m_menuWidth = min( ScreenWidth - 2 * inset, 2 * inset + maxContentWidth );
 	m_menuRowHeight = textHeight + 10;
-	const int height = 3 * m_menuRowHeight;
+	const int height = ( 1 + count ) * m_menuRowHeight;
 	m_menuLeft = max( inset, min( m_menuLeft, ScreenWidth - m_menuWidth - inset ) );
 	m_menuTop = max( inset, min( m_menuTop, ScreenHeight - height - inset ) );
 	const int right = m_menuLeft + m_menuWidth;
@@ -336,14 +456,14 @@ void CHudScoreboard :: DrawPlayerMenu()
 	DrawUtils::DrawHudOverlayString( m_menuLeft + inset, m_menuTop + textOffset, right - inset,
 		player.name, 255, 173, 67 );
 	CS16VGUI2_DrawHudOverlayRect( m_menuLeft + 1, m_menuTop + m_menuRowHeight, m_menuWidth - 2, 1, 148, 82, 0, 220 );
-	for ( int i = 0; i < 2; ++i )
+	for ( int i = 0; i < count; ++i )
 	{
 		const int top = m_menuTop + ( i + 1 ) * m_menuRowHeight;
 		if ( m_pointerX >= m_menuLeft && m_pointerX < right &&
 			m_pointerY >= top && m_pointerY < top + m_menuRowHeight )
 			CS16VGUI2_DrawHudOverlayRect( m_menuLeft + 1, top + 1, m_menuWidth - 2, m_menuRowHeight - 2, 150, 83, 0, 154 );
 		DrawUtils::DrawHudOverlayString( m_menuLeft + inset, top + textOffset, right - inset,
-			g_profileActions[i], 255, 215, 155 );
+			labels[i], 255, 215, 155 );
 	}
 }
 
@@ -703,14 +823,34 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 				255, 255, 255, isDead ? 7 : 15 );
 		}
 
-		if ( m_playerMenuMode && HasSteamProfile( pl_info->m_nSteamID ) )
+		char voiceId[16]{};
+		const bool hasProfile = HasSteamProfile( pl_info->m_nSteamID );
+		const bool canMute = GetVoiceMuteId( best_player, *pl_info, voiceId );
+		if ( m_playerMenuMode && ( hasProfile || canMute ) )
 		{
-			m_playerMenuRows[best_player] = { pl_info->m_nSteamID, contentY, contentY + contentHeight };
-			if ( ( best_player == m_selectedPlayer && pl_info->m_nSteamID == m_selectedSteamId ) ||
+			PlayerMenuRow& menuRow = m_playerMenuRows[best_player];
+			menuRow.steamId = hasProfile ? pl_info->m_nSteamID : 0;
+			menuRow.hasSteamProfile = hasProfile;
+			menuRow.canMuteVoice = canMute;
+			if ( canMute )
+				memcpy( menuRow.voiceId, voiceId, sizeof( menuRow.voiceId ) );
+			else
+				memset( menuRow.voiceId, 0, sizeof( menuRow.voiceId ) );
+			menuRow.top = contentY;
+			menuRow.bottom = contentY + contentHeight;
+
+			const bool isSelected = best_player == m_selectedPlayer &&
+				( !m_selectedHasSteamProfile || pl_info->m_nSteamID == m_selectedSteamId ) &&
+				( !m_selectedCanMuteVoice || memcmp( voiceId, m_selectedVoiceId, sizeof( voiceId ) ) == 0 );
+			if ( isSelected ||
 				( !m_selectedPlayer && m_pointerX >= xstart && m_pointerX < xend &&
 					m_pointerY >= contentY && m_pointerY < contentY + contentHeight ) )
 				FillScoreboardRect( xstart + 1, contentY, xend - xstart - 2, contentHeight, 184, 112, 15, 92 );
 		}
+
+		CVoiceStatus* const voiceMgr = GetClientVoiceMgr();
+		const bool isMuted = !pl_info->thisplayer && !IsBotPlayer( best_player ) && voiceMgr &&
+			best_player <= VOICE_MAX_PLAYERS && voiceMgr->IsPlayerBlocked( best_player );
 
 		int nameX = NAME_POS_START() + nameoffset;
 
@@ -719,9 +859,10 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 			const int avatarSize = min( 20, contentHeight );
 			const int avatarX = nameX;
 			const int avatarY = contentY + ( contentHeight - avatarSize ) / 2;
-			const int avatarR = g_PlayerExtraInfo[best_player].talking ? 80 : r;
-			const int avatarG = g_PlayerExtraInfo[best_player].talking ? 220 : g;
-			const int avatarB = g_PlayerExtraInfo[best_player].talking ? 90 : b;
+			const bool talking = !isMuted && g_PlayerExtraInfo[best_player].talking;
+			const int avatarR = isMuted ? 220 : ( talking ? 80 : r );
+			const int avatarG = isMuted ? 75 : ( talking ? 220 : g );
+			const int avatarB = isMuted ? 70 : ( talking ? 90 : b );
 			FillScoreboardRect( avatarX, avatarY, avatarSize, avatarSize,
 				avatarR, avatarG, avatarB, isDead ? 35 : 70 );
 			CS16Steam_QueueAvatar( best_player, pl_info->m_nSteamID,
@@ -729,8 +870,21 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 			nameX = avatarX + avatarSize + 5;
 		}
 
+		int nameEnd = NAME_POS_END();
+		if ( isMuted )
+		{
+			const char* const mutedLabel = "Muted";
+			const int mutedWidth = DrawUtils::HudStringLen( mutedLabel );
+			if ( mutedWidth > 0 && nameEnd - nameX > mutedWidth + 32 )
+			{
+				DrawUtils::DrawHudStringReverse( nameEnd, textY, nameEnd - mutedWidth - 4,
+					mutedLabel, isDead ? 140 : 230, isDead ? 60 : 95, isDead ? 55 : 85 );
+				nameEnd -= mutedWidth + 8;
+			}
+		}
+
 		DrawUtils::DrawHudString( nameX, textY,
-			NAME_POS_END(), pl_info->name, r, g, b );
+			nameEnd, pl_info->name, r, g, b );
 
 		if( cl_showplayerversion->value == 0.0f )
 		{

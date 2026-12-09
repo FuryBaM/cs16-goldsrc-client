@@ -389,11 +389,22 @@ private:
 	struct PlayerMenuRow
 	{
 		unsigned long long steamId;
+		char voiceId[16];
+		bool hasSteamProfile;
+		bool canMuteVoice;
 		int top, bottom;
+	};
+
+	enum PlayerMenuAction
+	{
+		ActionOpenSteamProfile = 1,
+		ActionCopyProfileLink = 2,
+		ActionToggleVoiceMute = 3
 	};
 
 	bool CanUsePlayerMenu() const;
 	int PlayerAtCursor( int x, int y ) const;
+	bool MatchesSelectedPlayer( const hud_player_info_t& player ) const;
 	void DrawPlayerMenu();
 
 	int UpdateTeamScores();
@@ -407,9 +418,14 @@ private:
 	bool m_playerMenuMode = false;
 	int m_selectedPlayer = 0;
 	unsigned long long m_selectedSteamId = 0;
+	bool m_selectedHasSteamProfile = false;
+	bool m_selectedCanMuteVoice = false;
+	char m_selectedVoiceId[16]{};
 	int m_pointerX = -1, m_pointerY = -1;
 	int m_menuLeft = 0, m_menuTop = 0;
 	int m_menuWidth = 0, m_menuRowHeight = 0;
+	int m_menuActionCount = 0;
+	int m_menuActions[3]{};
 	PlayerMenuRow m_playerMenuRows[MAX_PLAYERS + 1]{};
 	cvar_t *cl_showpacketloss;
 	cvar_t *cl_showplayerversion;

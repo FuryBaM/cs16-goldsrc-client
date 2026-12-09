@@ -169,6 +169,8 @@ int CVoiceStatus::Draw(float)
 		const int playerIndex = clientIndex + 1;
 		if (playerIndex == localIndex || playerIndex > gEngfuncs.GetMaxClients())
 			continue;
+		if (IsPlayerBlocked(playerIndex))
+			continue;
 
 		hud_player_info_t info;
 		memset(&info, 0, sizeof(info));
@@ -283,7 +285,11 @@ void CVoiceStatus::CreateEntities()
 		if (!m_VoicePlayers[i])
 			continue;
 
-		cl_entity_s *player = gEngfuncs.GetEntityByIndex(i + 1);
+		const int playerIndex = i + 1;
+		if (IsPlayerBlocked(playerIndex))
+			continue;
+
+		cl_entity_s *player = gEngfuncs.GetEntityByIndex(playerIndex);
 		if (!player || player->curstate.messagenum < localPlayer->curstate.messagenum)
 			continue;
 		if (player->curstate.effects & EF_NODRAW)
@@ -338,8 +344,11 @@ void CVoiceStatus::UpdateSpeakerStatus(int entindex, qboolean talking)
 		return;
 
 	const int clientIndex = entindex - 1;
-	m_VoicePlayers[clientIndex] = !!talking;
-	if (talking)
+	const bool blocked = talking && IsPlayerBlocked(entindex);
+	m_VoicePlayers[clientIndex] = !!talking && !blocked;
+	if (blocked && entindex <= MAX_PLAYERS)
+		g_PlayerExtraInfo[entindex].talking = false;
+	if (talking && !blocked)
 		m_VoiceEnabledPlayers[clientIndex] = true;
 }
 
@@ -459,5 +468,13 @@ void CVoiceStatus::SetPlayerBlockedState(int playerIndex, bool blocked)
 	if (!gEngfuncs.GetPlayerUniqueID(playerIndex, playerId))
 		return;
 	m_BanMgr.SetPlayerBan(playerId, blocked);
+	if (blocked)
+	{
+		m_VoicePlayers[playerIndex - 1] = false;
+		if (playerIndex <= MAX_PLAYERS)
+			g_PlayerExtraInfo[playerIndex].talking = false;
+	}
+	if (m_BanMgrInitialized && m_GameDir)
+		m_BanMgr.SaveState(m_GameDir);
 	UpdateServerState(false);
 }
