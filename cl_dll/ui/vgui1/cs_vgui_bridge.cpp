@@ -1212,6 +1212,30 @@ extern "C" int CS16VGUI_GetCurrentMenu(void)
     return 0;
 }
 
+extern "C" float CS16VGUI_GetCvarValue(const char* name)
+{
+    const cvar_t* cvar = gEngfuncs.pfnGetCvarPointer(name);
+    return cvar ? cvar->value : 0.0f;
+}
+
+extern "C" void CS16VGUI_SetCvarValue(const char* name, float value)
+{
+    gEngfuncs.Cvar_SetValue(name, value);
+}
+
+extern "C" int CS16VGUI_IsRadarEnabled(void)
+{
+    return (gHUD.m_Radar.m_iFlags & HUD_DRAW) != 0;
+}
+
+extern "C" void CS16VGUI_SetRadarEnabled(int enabled)
+{
+    if (enabled)
+        gHUD.m_Radar.UserCmd_ShowRadar();
+    else
+        gHUD.m_Radar.UserCmd_HideRadar();
+}
+
 extern "C" void CS16VGUI_HideMenu(void)
 {
     CS16VGUI2_HideMenu();

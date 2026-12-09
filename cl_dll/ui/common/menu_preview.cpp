@@ -466,9 +466,9 @@ extern "C" int CS16MenuPreview_Enabled()
     return cvar && cvar->value != 0.0f;
 }
 
-extern "C" void CS16MenuPreview_Toggle()
+extern "C" void CS16MenuPreview_SetEnabled(bool enabled)
 {
-    gEngfuncs.Cvar_SetValue(CvarName, CS16MenuPreview_Enabled() ? 0.0f : 1.0f);
+    gEngfuncs.Cvar_SetValue(CvarName, enabled ? 1.0f : 0.0f);
 }
 
 extern "C" void CS16MenuPreview_Reset()

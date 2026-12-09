@@ -1045,7 +1045,7 @@ public:
             }
             UpdateHoveredEntry();
             const bool enabled = CS16MenuPreview_Enabled() != 0;
-            if (HasModelPreviewToggle() && (enabled || enabled != m_previewEnabled))
+            if (SupportsModelPreview() && (enabled || enabled != m_previewEnabled))
                 Repaint();
             m_previewEnabled = enabled;
         }
@@ -1129,8 +1129,6 @@ public:
             m_surface->DrawOutlinedRect(x0, y0, x1, y1);
         }
         DrawInformationPanel(left, top);
-        if (HasModelPreviewToggle())
-            DrawPreviewToggle(left, top);
         m_surface->DrawFlushText();
         m_surface->PopMakeCurrent(m_vpanel);
     }
@@ -1637,19 +1635,6 @@ private:
             else
                 Repaint();
             return;
-        }
-        if (HasModelPreviewToggle())
-        {
-            int left, top;
-            GetMenuOrigin(left, top);
-            const auto toggle = PreviewToggleBounds(left, top);
-            if (x >= toggle.x && x < toggle.x + toggle.wide &&
-                y >= toggle.y && y < toggle.y + toggle.tall)
-            {
-                CS16MenuPreview_Toggle();
-                Repaint();
-                return;
-            }
         }
         const int index = EntryIndexAt(x, y);
         if (index >= 0 && index < m_entryCount)
@@ -2330,36 +2315,11 @@ private:
             255, 165, 35, 255);
     }
 
-    bool HasModelPreviewToggle() const
+    bool SupportsModelPreview() const
     {
         return (m_currentMenu == CS_MENU_TEAM && m_mapInfoAvailable) ||
             (m_infoPanelAvailable &&
                 (m_currentMenu == CS_MENU_CLASS_T || m_currentMenu == CS_MENU_CLASS_CT || IsBuySubmenu()));
-    }
-
-    Decoration PreviewToggleBounds(int left, int top) const
-    {
-        const int x = ScaleX(min(left + m_rootWide, 620) - 122);
-        const int y = ScaleY(top + 28);
-        return {x, y, ScaleX(110), ScaleY(22)};
-    }
-
-    void DrawPreviewToggle(int left, int top)
-    {
-        const auto bounds = PreviewToggleBounds(left, top);
-        const bool enabled = CS16MenuPreview_Enabled() != 0;
-        if (enabled)
-        {
-            m_surface->DrawSetColor(120, 65, 0, 115);
-            m_surface->DrawFilledRect(bounds.x, bounds.y,
-                bounds.x + bounds.wide, bounds.y + bounds.tall);
-        }
-        m_surface->DrawSetColor(188, 112, 0, 170);
-        m_surface->DrawOutlinedRect(bounds.x, bounds.y,
-            bounds.x + bounds.wide, bounds.y + bounds.tall);
-        DrawText(bounds.x + ScaleX(6),
-            bounds.y + (bounds.tall - m_surface->GetFontTall(m_infoFont)) / 2,
-            enabled ? "3D PREVIEW: ON" : "3D PREVIEW: OFF", m_infoFont, 255, 185, 55, 255);
     }
 
     bool DrawModelPreview(const MenuEntry& entry, int x0, int y0, int x1, int y1)

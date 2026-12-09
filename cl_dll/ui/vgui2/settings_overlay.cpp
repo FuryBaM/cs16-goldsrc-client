@@ -7,6 +7,9 @@
 #include <SDL2/SDL_stdinc.h>
 #include <vgui/ISurface.h>
 
+#include "cs_vgui.h"
+#include "menu_preview.h"
+
 namespace
 {
 using Profile = CS16CrosshairProfile;
@@ -24,6 +27,8 @@ struct Box
 
 constexpr Box Panel{24, 22, 592, 436};
 constexpr Box Close{566, 39, 26, 24};
+constexpr Box Tabs[]{{48, 79, 112, 27}, {168, 79, 84, 27}, {260, 79, 84, 27}, {352, 79, 84, 27}};
+constexpr const char* TabNames[]{"Crosshair", "Radar", "HUD", "Menus"};
 constexpr Box StylePrev{145, 120, 23, 23}, StyleNext{303, 120, 23, 23};
 constexpr Box OutlinePrev{145, 296, 23, 23}, OutlineNext{303, 296, 23, 23};
 constexpr Box Dot{48, 341, 75, 26}, Tee{132, 341, 88, 26}, Recoil{229, 341, 97, 26};
@@ -32,6 +37,55 @@ constexpr Box Preview{347, 122, 245, 119};
 constexpr const char* Styles[]{"Dynamic cross", "Dynamic circle", "Legacy dynamic", "Static circle",
     "Static cross", "Shot feedback", "Dot only", "Dynamic quad", "Static square", "Static quad"};
 constexpr const char* Outlines[]{"Off", "Full", "Half"};
+
+struct Choices
+{
+    const char* title;
+    int y;
+    const char* labels[3];
+};
+
+struct CvarChoices
+{
+    Choices row;
+    const char* cvar;
+};
+
+constexpr Choices RadarVisibility{"Show radar (this map)", 122, {"Off", "On"}};
+constexpr CvarChoices RadarOptions[]{
+    {{"Radar mode", 156, {"Follow HUD", "Classic", "Overview"}}, "cl_radar_overview"},
+    {{"Classic radar guides", 190, {"Follow HUD", "Off", "On"}}, "cl_radar_style"},
+    {{"Classic radar background", 224, {"Translucent", "Opaque"}}, "cl_radartype"},
+    {{"Location label", 258, {"Off", "On"}}, "cl_radar_show_location"}
+};
+
+constexpr CvarChoices HudOptions[]{
+    {{"Default style", 122, {"Classic", "Modern"}}, "cl_hud_modern"},
+    {{"Top team roster", 168, {"Follow HUD", "Off", "On"}}, "cl_team_roster"},
+    {{"Scoreboard avatars", 202, {"Follow HUD", "Off", "On"}}, "cl_scoreboard_avatars"},
+    {{"Spectator layout", 236, {"Follow HUD", "Classic", "Modern"}}, "cl_spectator_hud_modern"},
+    {{"Kill feed", 270, {"Follow HUD", "Classic", "Modern"}}, "cl_killfeed_modern"},
+    {{"Voice chat display", 304, {"Follow HUD", "Classic", "Modern"}}, "cl_voice_modern"},
+    {{"HUD font", 350, {"Game font", "Bitmap"}}, "cl_hud_font"}
+};
+
+constexpr Choices PreviewOption{"3D model previews", 122, {"Off", "On"}};
+constexpr CvarChoices MenuOptions[]{
+    {{"Game menus", 211, {"Text", "Graphical"}}, "cs_vgui_enable"}
+};
+
+struct RadarSlider
+{
+    const char* label;
+    const char* cvar;
+    Box box;
+    int low, high;
+};
+
+constexpr RadarSlider RadarSliders[]{
+    {"Classic radar range", "cl_radar_scale", {303, 309, 285, 25}, 4, 128},
+    {"Map and guide opacity", "cl_radar_alpha", {303, 350, 285, 25}, 40, 255}
+};
 
 struct Slider
 {
@@ -53,6 +107,31 @@ constexpr Slider Sliders[]{
     {"G", {372, 289, 220, 23}, 0, 255, nullptr, &GuiColor::g},
     {"B", {372, 323, 220, 23}, 0, 255, nullptr, &GuiColor::b}
 };
+
+int SliderTrack(Box box)
+{
+    return box.w - 42;
+}
+
+int SliderValue(Box box, int low, int high, int x)
+{
+    const int track = SliderTrack(box);
+    const int step = std::clamp(x - box.x, 0, track);
+    return low + (step * (high - low) + track / 2) / track;
+}
+
+Box ChoiceBox(const Choices& row, int index)
+{
+    return {303 + 96 * index, row.y, 93, 26};
+}
+
+int ChoiceAt(const Choices& row, int x, int y)
+{
+    for (int index = 0; index < 3 && row.labels[index]; ++index)
+        if (ChoiceBox(row, index).Has(x, y))
+            return index;
+    return -1;
+}
 
 struct Canvas
 {
@@ -92,21 +171,75 @@ struct Canvas
         Rect(b, hovered || selected ? Accent : Line, true);
         Text(b.x + 7, b.y + (b.h - 12) / 2, text, selected ? Accent : Ink);
     }
+
+    void ChoiceRow(const Choices& row, int selected) const
+    {
+        Text(48, row.y + 7, row.title, Ink);
+        for (int index = 0; index < 3 && row.labels[index]; ++index)
+            Button(ChoiceBox(row, index), row.labels[index], index == selected);
+    }
+
+    void SliderRow(Box b, int labelX, const char* label, int value, int low, int high) const
+    {
+        const int track = SliderTrack(b);
+        const int handle = (std::clamp(value, low, high) - low) * track / (high - low);
+        Text(labelX, b.y + 5, label, Ink);
+        Rect({b.x, b.y + 11, track, 2}, Line);
+        Rect({b.x, b.y + 11, handle, 2}, Accent);
+        Rect({b.x + handle - 3, b.y + 7, 7, 10}, Accent);
+        char display[16];
+        std::snprintf(display, sizeof(display), "%d", value);
+        Text(b.x + track + 10, b.y + 5, display, Ink);
+    }
 };
+
+template <size_t N>
+void DrawChoices(const Canvas& canvas, const CvarChoices (&settings)[N])
+{
+    for (const auto& option : settings)
+    {
+        const float value = CS16VGUI_GetCvarValue(option.cvar);
+        const bool followsHud = option.row.labels[2] != nullptr;
+        const int selected = followsHud ? (value < 0.0f ? 0 : value == 0.0f ? 1 : 2) : value != 0.0f;
+        canvas.ChoiceRow(option.row, selected);
+    }
+}
+
+template <size_t N>
+bool ApplyChoice(const CvarChoices (&settings)[N], int x, int y)
+{
+    for (const auto& option : settings)
+    {
+        const int selected = ChoiceAt(option.row, x, y);
+        if (selected >= 0)
+        {
+            const int firstValue = option.row.labels[2] ? -1 : 0;
+            CS16VGUI_SetCvarValue(option.cvar, static_cast<float>(firstValue + selected));
+            return true;
+        }
+    }
+    return false;
+}
 
 // Keep room for the value at the right of each slider. A profile imported
 // from a large reference resolution can have values outside the slider range.
-void SetSlider(int index, int x)
+void SetCrosshairSlider(int index, int x)
 {
     const Slider& slider = Sliders[index];
-    const int track = slider.box.w - 42;
-    const int step = std::clamp(x - slider.box.x, 0, track);
-    const int value = slider.low + (step * (slider.high - slider.low) + track / 2) / track;
+    const int value = SliderValue(slider.box, slider.low, slider.high, x);
     auto profile = CS16Crosshair_GetProfile();
     if (CS16Crosshair_Active() && slider.Value(profile) == value)
         return;
     slider.Value(profile) = value;
     CS16Crosshair_Apply(profile);
+}
+
+void SetRadarSlider(int index, int x)
+{
+    const auto& slider = RadarSliders[index];
+    const float value = static_cast<float>(SliderValue(slider.box, slider.low, slider.high, x));
+    if (value != CS16VGUI_GetCvarValue(slider.cvar))
+        CS16VGUI_SetCvarValue(slider.cvar, value);
 }
 }
 
@@ -122,7 +255,6 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
 {
     if (width <= 0 || height <= 0)
         return;
-    auto profile = CS16Crosshair_GetProfile();
     const Canvas c{surface, width, height, mouseX * 640 / width, mouseY * 480 / height, title, font};
     c.Rect({0, 0, 640, 480}, {7, 8, 8, 120});
     c.Rect(Panel, {21, 24, 24, 249});
@@ -130,27 +262,51 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
     c.Text(48, 44, "CLIENT SETTINGS", Ink, true);
     c.Button(Close, "X");
     c.Rect({48, 106, 544, 1}, Line);
-    c.Button({48, 79, 112, 27}, "Crosshair", true);
+    for (int index = 0; index < static_cast<int>(sizeof(Tabs) / sizeof(Tabs[0])); ++index)
+        c.Button(Tabs[index], TabNames[index], static_cast<Tab>(index) == m_tab);
 
+    if (m_tab == Tab::Radar)
+    {
+        c.ChoiceRow(RadarVisibility, CS16VGUI_IsRadarEnabled());
+        DrawChoices(c, RadarOptions);
+        c.Rect({48, 297, 544, 1}, Line);
+        for (const auto& slider : RadarSliders)
+        {
+            const float value = std::clamp(CS16VGUI_GetCvarValue(slider.cvar),
+                static_cast<float>(slider.low), static_cast<float>(slider.high));
+            c.SliderRow(slider.box, 48, slider.label, static_cast<int>(value), slider.low, slider.high);
+        }
+        c.Text(48, 408, "Lower range values zoom in on the classic radar.", Muted);
+        surface->DrawFlushText();
+        return;
+    }
+    if (m_tab == Tab::Hud)
+    {
+        c.Rect({48, 157, 544, 1}, Line);
+        c.Rect({48, 339, 544, 1}, Line);
+        DrawChoices(c, HudOptions);
+        c.Text(48, 408, "Follow HUD uses the default style for that element.", Muted);
+        surface->DrawFlushText();
+        return;
+    }
+    if (m_tab == Tab::Menus)
+    {
+        c.ChoiceRow(PreviewOption, CS16MenuPreview_Enabled());
+        c.Text(48, 158, "Show agents and weapons in the team, class and buy menus.", Muted);
+        c.Rect({48, 193, 544, 1}, Line);
+        DrawChoices(c, MenuOptions);
+        surface->DrawFlushText();
+        return;
+    }
+
+    auto profile = CS16Crosshair_GetProfile();
     c.Text(48, 125, "Style", Ink);
     c.Button(StylePrev, "<");
     c.Button(StyleNext, ">");
     c.Text(175, 125, Styles[profile.style], Accent);
     for (const auto& slider : Sliders)
-    {
-        const auto& b = slider.box;
-        const int value = slider.Value(profile);
-        const int track = b.w - 42;
-        const int handle = (std::clamp(value, slider.low, slider.high) - slider.low) *
-            track / (slider.high - slider.low);
-        c.Text(b.x < 300 ? 48 : 348, b.y + 5, slider.name, Ink);
-        c.Rect({b.x, b.y + 11, track, 2}, Line);
-        c.Rect({b.x, b.y + 11, handle, 2}, Accent);
-        c.Rect({b.x + handle - 3, b.y + 7, 7, 10}, Accent);
-        char display[16];
-        snprintf(display, sizeof(display), "%d", value);
-        c.Text(b.x + track + 10, b.y + 5, display, Ink);
-    }
+        c.SliderRow(slider.box, slider.box.x < 300 ? 48 : 348, slider.name,
+            slider.Value(profile), slider.low, slider.high);
     c.Text(48, 302, "Outline", Ink);
     c.Button(OutlinePrev, "<");
     c.Button(OutlineNext, ">");
@@ -189,6 +345,42 @@ bool CCS16SettingsOverlay::Press(int px, int py, int width, int height)
     const int x = px * 640 / width, y = py * 480 / height;
     if (Close.Has(x, y))
         return true;
+    for (int index = 0; index < static_cast<int>(sizeof(Tabs) / sizeof(Tabs[0])); ++index)
+        if (Tabs[index].Has(x, y))
+        {
+            m_tab = static_cast<Tab>(index);
+            m_slider = -1;
+            return false;
+        }
+    if (m_tab == Tab::Radar)
+    {
+        const int visibility = ChoiceAt(RadarVisibility, x, y);
+        if (visibility >= 0)
+            CS16VGUI_SetRadarEnabled(visibility);
+        else if (!ApplyChoice(RadarOptions, x, y))
+            for (int index = 0; index < static_cast<int>(sizeof(RadarSliders) / sizeof(RadarSliders[0])); ++index)
+                if (RadarSliders[index].box.Has(x, y))
+                {
+                    m_slider = index;
+                    SetRadarSlider(index, x);
+                    break;
+                }
+        return false;
+    }
+    if (m_tab == Tab::Hud)
+    {
+        ApplyChoice(HudOptions, x, y);
+        return false;
+    }
+    if (m_tab == Tab::Menus)
+    {
+        const int preview = ChoiceAt(PreviewOption, x, y);
+        if (preview >= 0)
+            CS16MenuPreview_SetEnabled(preview != 0);
+        else
+            ApplyChoice(MenuOptions, x, y);
+        return false;
+    }
     if (PasteCode.Has(x, y))
         Paste();
     else if (CopyCode.Has(x, y))
@@ -205,7 +397,7 @@ bool CCS16SettingsOverlay::Press(int px, int py, int width, int height)
             if (Sliders[i].box.Has(x, y))
             {
                 m_slider = i;
-                SetSlider(i, x);
+                SetCrosshairSlider(i, x);
                 m_status = "";
                 return false;
             }
@@ -232,12 +424,18 @@ void CCS16SettingsOverlay::Drag(int x, int width, bool down)
 {
     if (!down)
         m_slider = -1;
-    if (m_slider >= 0 && width > 0)
-        SetSlider(m_slider, x * 640 / width);
+    if (m_slider < 0 || width <= 0)
+        return;
+    if (m_tab == Tab::Radar)
+        SetRadarSlider(m_slider, x * 640 / width);
+    else if (m_tab == Tab::Crosshair)
+        SetCrosshairSlider(m_slider, x * 640 / width);
 }
 
 void CCS16SettingsOverlay::Paste()
 {
+    if (m_tab != Tab::Crosshair)
+        return;
     char* text = SDL_GetClipboardText();
     m_error = !CS16Crosshair_Import(text);
     SDL_free(text);
@@ -246,6 +444,8 @@ void CCS16SettingsOverlay::Paste()
 
 void CCS16SettingsOverlay::Copy()
 {
+    if (m_tab != Tab::Crosshair)
+        return;
     char code[CS16CrosshairCodeCapacity];
     if (!CS16Crosshair_Export(code))
     {

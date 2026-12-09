@@ -333,15 +333,26 @@ cl_hud_font 0  // 0 = the game's own scheme font (default)
 Escape (in the buy menu, the team menu or a text menu) closes that menu first;
 the pause menu only opens once nothing of the client's is left on screen.
 
-### Crosshair
+### Client settings
 
-Open the in-game client settings overlay with `cs_settings`. The same binding
-closes the overlay. Its Crosshair tab previews edits immediately and can paste
-CS:GO or CS2 codes from the clipboard and copy a CS2 code back.
+Open the in-game settings panel with `cs_settings`. The same binding closes it.
 
 ```cfg
 bind "F9" "cs_settings"
 ```
+
+- **Crosshair** previews edits immediately, imports CS:GO and CS2 codes from
+  the clipboard, and copies CS2 codes.
+- **Radar** switches between the round radar and square map and adjusts guides,
+  background, range, opacity, and the location label. Its visibility control
+  applies to the current map, like `drawradar` and `hideradar`.
+- **HUD** changes the default style, overrides individual elements, and
+  switches the HUD font.
+- **Menus** controls 3D model previews for the team, class, and buy menus,
+  along with the choice between graphical and text menus. The archived
+  `cs_vgui_3d_preview` setting also works from the console.
+
+### Crosshair
 
 The crosshair stays pinned to the centre of the screen, as it does in the stock
 client. Set a positive scale to let it ride the recoil instead:

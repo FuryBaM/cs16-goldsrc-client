@@ -529,7 +529,7 @@ void CL_DLLEXPORT HUD_Frame(double time)
 	const float wantedVguiMenus = CS16VGUI_IsAvailable() ? 1.0f : 0.0f;
 	if (CVAR_GET_FLOAT("_vgui_menus") != wantedVguiMenus)
 	{
-		if (wantedVguiMenus == 0.0f)
+		if (wantedVguiMenus == 0.0f && !CS16VGUI2_IsSettingsVisible())
 			CS16VGUI_HideMenu();
 		gEngfuncs.Cvar_SetValue("_vgui_menus", wantedVguiMenus);
 	}

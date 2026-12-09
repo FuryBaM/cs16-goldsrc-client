@@ -625,16 +625,6 @@ private:
     const char* m_command = nullptr;
 };
 
-class CPreviewToggleSignal final : public vgui::ActionSignal
-{
-public:
-    void actionPerformed(vgui::Panel* panel) override
-    {
-        CS16MenuPreview_Toggle();
-        panel->repaintParent();
-    }
-};
-
 static void RemoveButtonAccelerators(char* text)
 {
     if (!text)
@@ -861,19 +851,6 @@ protected:
         return button;
     }
 
-    void AddPreviewToggle()
-    {
-        int wide, tall;
-        getSize(wide, tall);
-        m_previewToggle = new CCSMenuButton("3D PREVIEW: OFF",
-            wide - LayoutValue(122), LayoutValue(28), LayoutValue(110), LayoutValue(22));
-        m_previewToggle->setParent(this);
-        m_previewToggle->setFont(MenuInfoFont());
-        m_previewToggle->AlignLabel(true);
-        m_previewToggle->setFgColor(255, 185, 55, 0);
-        m_previewToggle->addActionSignal(new CPreviewToggleSignal());
-    }
-
     void AddTeamPreview()
     {
         if (!m_briefing)
@@ -1077,19 +1054,14 @@ protected:
     void paintBackground() override
     {
         const bool enabled = CS16MenuPreview_Enabled() != 0;
-        if (m_previewToggle && enabled != m_previewEnabled)
+        if (m_briefing && enabled != m_previewEnabled)
         {
-            const char* label = enabled ? "3D PREVIEW: ON" : "3D PREVIEW: OFF";
-            m_previewToggle->setText(static_cast<int>(strlen(label)) + 1, label);
             m_previewEnabled = enabled;
-            if (m_briefing)
-            {
-                const auto& frame = m_briefingFrame;
-                const int margin = LayoutValue(7);
-                const int inset = enabled ? frame.tall / 2 : 0;
-                m_briefing->setBounds(frame.x + margin, frame.y + margin + inset,
-                    frame.wide - 2 * margin, frame.tall - 2 * margin - inset);
-            }
+            const auto& frame = m_briefingFrame;
+            const int margin = LayoutValue(7);
+            const int inset = enabled ? frame.tall / 2 : 0;
+            m_briefing->setBounds(frame.x + margin, frame.y + margin + inset,
+                frame.wide - 2 * margin, frame.tall - 2 * margin - inset);
         }
         drawSetColor(VELARON_ACCENT_R, VELARON_ACCENT_G, VELARON_ACCENT_B, 0);
         for (int i = 0; i < m_decorationCount; ++i)
@@ -1126,7 +1098,6 @@ private:
     vgui::TextPanel* m_briefing;
     Decoration m_briefingFrame{};
     CClassPreviewPanel* m_classPreview = nullptr;
-    CCSMenuButton* m_previewToggle = nullptr;
     bool m_previewEnabled = false;
 };
 
@@ -1158,7 +1129,6 @@ public:
                 ? "resource/UI/Classmenu_TER.res"
                 : "resource/UI/Classmenu_CT.res");
         }
-        AddPreviewToggle();
     }
 };
 
@@ -1195,7 +1165,6 @@ public:
         AddButton(viewport, "0  CANCEL", bottom, 0, 0);
         AddButton(viewport, "9  BACK", bottom + 36, 0, CS_MENU_BUY);
         LoadResource(resourcePath);
-        AddPreviewToggle();
     }
 };
 
