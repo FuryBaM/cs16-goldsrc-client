@@ -32,7 +32,6 @@
 #include "kbutton.h"
 #include "weapontype.h"
 #include "com_weapons.h"
-#include "spatial_audio.h"
 
 #ifndef M_PI
 #define M_PI		3.14159265358979323846	// matches value in gcc v2 math.h
@@ -1860,7 +1859,6 @@ void CL_DLLEXPORT V_CalcRefdef(struct ref_params_s* pparams)
 		V_CalcNormalRefdef(pparams);
 	}
 	s_last = *pparams;
-	CS16HRTF_Listener(pparams->vieworg, pparams->viewangles);
 
 	if (traceThisCall)
 	{

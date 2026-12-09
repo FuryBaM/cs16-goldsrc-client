@@ -1,6 +1,5 @@
 #include "settings_overlay.h"
 #include "hud/crosshair_profile.h"
-#include "spatial_audio.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -25,8 +24,6 @@ struct Box
 
 constexpr Box Panel{24, 22, 592, 436};
 constexpr Box Close{566, 39, 26, 24};
-constexpr Box CrosshairTab{48, 79, 112, 27}, AudioTab{168, 79, 86, 27};
-constexpr Box HRTFToggle{482, 124, 110, 30};
 constexpr Box StylePrev{145, 120, 23, 23}, StyleNext{303, 120, 23, 23};
 constexpr Box OutlinePrev{145, 296, 23, 23}, OutlineNext{303, 296, 23, 23};
 constexpr Box Dot{48, 341, 75, 26}, Tee{132, 341, 88, 26}, Recoil{229, 341, 97, 26};
@@ -125,6 +122,7 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
 {
     if (width <= 0 || height <= 0)
         return;
+    auto profile = CS16Crosshair_GetProfile();
     const Canvas c{surface, width, height, mouseX * 640 / width, mouseY * 480 / height, title, font};
     c.Rect({0, 0, 640, 480}, {7, 8, 8, 120});
     c.Rect(Panel, {21, 24, 24, 249});
@@ -132,21 +130,8 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
     c.Text(48, 44, "CLIENT SETTINGS", Ink, true);
     c.Button(Close, "X");
     c.Rect({48, 106, 544, 1}, Line);
-    c.Button(CrosshairTab, "Crosshair", m_tab == Tab::Crosshair);
-    c.Button(AudioTab, "Audio", m_tab == Tab::Audio);
-    if (m_tab == Tab::Audio)
-    {
-        const bool enabled = CS16HRTF_Enabled();
-        c.Text(48, 127, "Headphone HRTF", Ink, true);
-        c.Button(HRTFToggle, enabled ? "On" : "Off", enabled);
-        c.Text(48, 163, "Spatial audio for your footsteps and client weapon sounds.", Muted);
-        c.Rect({48, 191, 544, 1}, Line);
-        c.Text(48, 209, CS16HRTF_Status(), Muted);
-        surface->DrawFlushText();
-        return;
-    }
+    c.Button({48, 79, 112, 27}, "Crosshair", true);
 
-    auto profile = CS16Crosshair_GetProfile();
     c.Text(48, 125, "Style", Ink);
     c.Button(StylePrev, "<");
     c.Button(StyleNext, ">");
@@ -204,18 +189,6 @@ bool CCS16SettingsOverlay::Press(int px, int py, int width, int height)
     const int x = px * 640 / width, y = py * 480 / height;
     if (Close.Has(x, y))
         return true;
-    if (CrosshairTab.Has(x, y) || AudioTab.Has(x, y))
-    {
-        m_tab = AudioTab.Has(x, y) ? Tab::Audio : Tab::Crosshair;
-        m_slider = -1;
-        return false;
-    }
-    if (m_tab == Tab::Audio)
-    {
-        if (HRTFToggle.Has(x, y))
-            CS16HRTF_SetEnabled(!CS16HRTF_Enabled());
-        return false;
-    }
     if (PasteCode.Has(x, y))
         Paste();
     else if (CopyCode.Has(x, y))
@@ -265,8 +238,6 @@ void CCS16SettingsOverlay::Drag(int x, int width, bool down)
 
 void CCS16SettingsOverlay::Paste()
 {
-    if (m_tab != Tab::Crosshair)
-        return;
     char* text = SDL_GetClipboardText();
     m_error = !CS16Crosshair_Import(text);
     SDL_free(text);
@@ -275,8 +246,6 @@ void CCS16SettingsOverlay::Paste()
 
 void CCS16SettingsOverlay::Copy()
 {
-    if (m_tab != Tab::Crosshair)
-        return;
     char code[CS16CrosshairCodeCapacity];
     if (!CS16Crosshair_Export(code))
     {

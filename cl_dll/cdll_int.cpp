@@ -37,7 +37,6 @@
 #include "cs_vgui2.h"
 #include "platform/steam_integration.h"
 #include "platform/discord_rpc.h"
-#include "spatial_audio.h"
 
 cl_enginefunc_t		gEngfuncs = { };
 CHud gHUD;
@@ -346,7 +345,7 @@ void CL_DLLEXPORT HUD_PlayerMove(struct playermove_s* ppmove, int server)
 	const bool traceThisCall = !tracedFirstMove || CS16_RuntimeTraceEnabled();
 	if (traceThisCall)
 		CS16_StartupTrace("HUD_PlayerMove: enter");
-	CS16HRTF_PlayerMove(ppmove, server);
+	PM_Move(ppmove, server);
 	if (traceThisCall)
 	{
 		CS16_StartupTrace("HUD_PlayerMove: complete");
@@ -410,7 +409,6 @@ void CL_DLLEXPORT HUD_Init(void)
 	// Match Valve's GoldSrc order: input cvars and commands must exist before
 	// individual HUD elements initialize.
 	InitInput();
-	CS16HRTF_Init();
 	CS16_StartupTrace("HUD_Init: input initialized");
 	gHUD.Init();
 	CS16Steam_Init();
@@ -542,7 +540,6 @@ void CL_DLLEXPORT HUD_Frame(double time)
 #endif
 
 	GetClientVoiceMgr()->Frame(time);
-	CS16HRTF_Frame();
 	CS16Steam_Frame(time);
 	CS16Discord_Frame(time);
 	if (tracedFirstFrame && CS16_RuntimeTraceEnabled())
