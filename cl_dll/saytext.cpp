@@ -27,6 +27,7 @@
 #include "draw_util.h"
 #include "com_weapons.h"
 #include "ui/common/cs_localize.h"
+#include "voice_status.h"
 //#include "vgui_TeamFortressViewport.h"
 
 extern float* GetClientColor(int clientIndex);
@@ -264,6 +265,11 @@ struct
 	},
 };
 
+static bool IsPlayerChatFormat(const char* fmt)
+{
+	return fmt && strncmp(fmt, "#Cstrike_Chat_", 14) == 0;
+}
+
 int CHudSayText::MsgFunc_SayText(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
@@ -323,6 +329,17 @@ int CHudSayText::MsgFunc_SayText(const char* pszName, int iSize, void* pbuf)
 	{
 		strncpy(dst, format, sizeof(dst) - 1);
 		dst[sizeof(dst) - 1] = '\0';
+	}
+
+	if (client_index >= 1 && client_index <= MAX_PLAYERS)
+	{
+		GetPlayerInfo(client_index, &g_PlayerInfoList[client_index]);
+		const hud_player_info_t& sender = g_PlayerInfoList[client_index];
+		CVoiceStatus* const voice = GetClientVoiceMgr();
+		const bool isPlayerChat = IsPlayerChatFormat(fmt) ||
+			(fmt[0] != '#' && sender.name && sender.name[0] && strstr(dst, sender.name) != nullptr);
+		if (!sender.thisplayer && isPlayerChat && voice && voice->IsChatMutedForPlayer(client_index))
+			return 1;
 	}
 
 	SayTextPrint(dst, strlen(dst), client_index);

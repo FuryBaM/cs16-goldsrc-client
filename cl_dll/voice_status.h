@@ -44,13 +44,22 @@ public:
 	bool IsInSquelchMode() const;
 
 	bool IsPlayerBlocked(int playerIndex);
+	bool IsPlayerIndividuallyBlocked(int playerIndex);
 	bool IsPlayerAudible(int playerIndex);
 	void SetPlayerBlockedState(int playerIndex, bool blocked);
+	bool IsAllVoiceMuted() const;
+	void SetMuteAllVoice(bool muted);
+	bool IsEnemyVoiceMuted() const;
+	void SetEnemyVoiceMuted(bool muted);
+	bool IsChatMuteEnabled() const;
+	bool IsChatMutedForPlayer(int playerIndex);
 	void UpdateServerState(bool force);
 
 	CVoiceBanMgr m_BanMgr;
 
 private:
+	void ClearBlockedTalkingState();
+
 	IVoiceStatusHelper *m_pHelper;
 	CPlayerBitVec m_VoicePlayers;
 	CPlayerBitVec m_VoiceEnabledPlayers;
@@ -66,6 +75,9 @@ private:
 	bool m_ServerAcked;
 	bool m_Initialized;
 	bool m_BanMgrInitialized;
+	bool m_MuteAllVoice;
+	cvar_t *m_MuteEnemyTeamCvar;
+	cvar_t *m_MuteChatCvar;
 	char *m_GameDir;
 };
 

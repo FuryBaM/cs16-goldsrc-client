@@ -177,6 +177,11 @@ void CS16Discord_Init(void)
     g_ready = false;
 }
 
+bool CS16Discord_HasValidAppId(void)
+{
+    return g_applicationId && ValidApplicationId(g_applicationId->string);
+}
+
 void CS16Discord_Frame(double time)
 {
     const char* applicationId = g_applicationId ? g_applicationId->string : NULL;
@@ -184,6 +189,8 @@ void CS16Discord_Frame(double time)
         !ValidApplicationId(applicationId))
     {
         ClosePipe();
+        g_nextConnect = 0.0;
+        g_lastMap[0] = '\0';
         return;
     }
 

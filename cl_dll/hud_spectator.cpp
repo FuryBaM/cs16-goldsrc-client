@@ -794,6 +794,47 @@ void CHudSpectator::FindNextPlayer(bool bReverse)
 	iJumpSpectator = 1;
 }
 
+static bool IsSafeFollowName(const char* name)
+{
+	if (!name || !name[0])
+		return false;
+	for (const unsigned char* p = reinterpret_cast<const unsigned char*>(name); *p; ++p)
+	{
+		if (*p < 0x20 || *p == '"' || *p == ';')
+			return false;
+	}
+	return true;
+}
+
+bool CHudSpectator::SpectatePlayer(int playerIndex)
+{
+	if (!g_iUser1 || playerIndex < 1 || playerIndex > MAX_PLAYERS)
+		return false;
+
+	if (gEngfuncs.IsSpectateOnly())
+	{
+		gHUD.m_Scoreboard.GetAllPlayersInfo();
+		cl_entity_t* ent = gEngfuncs.GetEntityByIndex(playerIndex);
+		if (!IsActivePlayer(ent))
+			return false;
+		g_iUser2 = playerIndex;
+		m_lastPrimaryObject = playerIndex;
+		if (g_iUser1 == OBS_ROAMING)
+			SetModes(OBS_CHASE_FREE, -1);
+		return true;
+	}
+
+	hud_player_info_t info{};
+	GetPlayerInfo(playerIndex, &info);
+	if (!IsSafeFollowName(info.name))
+		return false;
+
+	char cmd[128];
+	snprintf(cmd, sizeof(cmd), "follow \"%s\"", info.name);
+	gEngfuncs.pfnServerCmd(cmd);
+	return true;
+}
+
 void CHudSpectator::HandleButtonsDown(int ButtonPressed)
 {
 	double time = gEngfuncs.GetClientTime();

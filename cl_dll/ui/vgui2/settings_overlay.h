@@ -16,7 +16,7 @@ public:
     void Copy();
 
 private:
-    enum class Tab { Crosshair, Viewmodel, Radar, Hud, Menus };
+    enum class Tab { Crosshair, Viewmodel, Radar, Hud, Menus, Gameplay };
     Tab m_tab = Tab::Crosshair;
     const char* m_status = "";
     bool m_error = false;

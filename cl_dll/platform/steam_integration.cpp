@@ -281,8 +281,19 @@ void CS16Steam_QueueAvatar(int playerIndex, unsigned long long steamId,
 
 void CS16Steam_Frame(double time)
 {
-    if (!g_steamPresence || g_steamPresence->value == 0.0f ||
-        time < g_nextPresenceUpdate || !ResolveSteamApi(SteamClock(time)) ||
+    if (!g_steamPresence || g_steamPresence->value == 0.0f)
+    {
+        if (g_lastStatus[0])
+        {
+            if (g_steam.ready && g_steam.clearRichPresence && g_steam.friends)
+                g_steam.clearRichPresence(g_steam.friends);
+            g_lastStatus[0] = '\0';
+            g_nextPresenceUpdate = 0.0;
+        }
+        return;
+    }
+
+    if (time < g_nextPresenceUpdate || !ResolveSteamApi(SteamClock(time)) ||
         !g_steam.setRichPresence)
         return;
 
@@ -336,6 +347,29 @@ bool CS16Steam_CopyProfileLink(unsigned long long steamId)
     char url[64];
     FormatProfileLink(url, steamId);
     return SDL_SetClipboardText(url) == 0;
+}
+
+bool CS16Steam_FormatSteamId(unsigned long long steamId, char* out, int outSize)
+{
+    if (!out || outSize <= 0)
+        return false;
+    out[0] = '\0';
+    if ((steamId >> 56) != 1 || ((steamId >> 52) & 0xf) != 1)
+        return false;
+    const unsigned int accountId = static_cast<unsigned int>(steamId & 0xFFFFFFFFULL);
+    if (accountId == 0)
+        return false;
+    const int written = snprintf(out, static_cast<size_t>(outSize),
+        "STEAM_0:%u:%u", accountId & 1u, accountId >> 1);
+    return written > 0 && written < outSize;
+}
+
+bool CS16Steam_CopySteamId(unsigned long long steamId)
+{
+    char id[32];
+    if (!CS16Steam_FormatSteamId(steamId, id, static_cast<int>(sizeof(id))))
+        return false;
+    return SDL_SetClipboardText(id) == 0;
 }
 
 void CS16Steam_Shutdown(void)

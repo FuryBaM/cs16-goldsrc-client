@@ -392,19 +392,32 @@ private:
 		char voiceId[16];
 		bool hasSteamProfile;
 		bool canMuteVoice;
+		bool canSpectate;
 		int top, bottom;
+	};
+
+	struct ToolbarButton
+	{
+		int left, top, right, bottom;
+		bool Contains( int x, int y ) const
+		{
+			return right > left && bottom > top && x >= left && x < right && y >= top && y < bottom;
+		}
 	};
 
 	enum PlayerMenuAction
 	{
 		ActionOpenSteamProfile = 1,
 		ActionCopyProfileLink = 2,
-		ActionToggleVoiceMute = 3
+		ActionToggleVoiceMute = 3,
+		ActionCopySteamId = 4,
+		ActionSpectatePlayer = 5
 	};
 
 	bool CanUsePlayerMenu() const;
 	int PlayerAtCursor( int x, int y ) const;
 	bool MatchesSelectedPlayer( const hud_player_info_t& player ) const;
+	void DrawScoreboardToolbar();
 	void DrawPlayerMenu();
 
 	int UpdateTeamScores();
@@ -420,12 +433,16 @@ private:
 	unsigned long long m_selectedSteamId = 0;
 	bool m_selectedHasSteamProfile = false;
 	bool m_selectedCanMuteVoice = false;
+	bool m_selectedCanSpectate = false;
 	char m_selectedVoiceId[16]{};
+	char m_selectedPlayerName[MAX_PLAYER_NAME_LENGTH]{};
 	int m_pointerX = -1, m_pointerY = -1;
 	int m_menuLeft = 0, m_menuTop = 0;
 	int m_menuWidth = 0, m_menuRowHeight = 0;
 	int m_menuActionCount = 0;
-	int m_menuActions[3]{};
+	int m_menuActions[5]{};
+	ToolbarButton m_muteAllButton{};
+	ToolbarButton m_muteEnemiesButton{};
 	PlayerMenuRow m_playerMenuRows[MAX_PLAYERS + 1]{};
 	cvar_t *cl_showpacketloss;
 	cvar_t *cl_showplayerversion;

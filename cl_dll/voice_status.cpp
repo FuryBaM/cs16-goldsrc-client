@@ -70,6 +70,45 @@ static void ShowBannedPlayers()
 	gEngfuncs.pfnConsolePrint("------------------------------\n");
 }
 
+static bool IsVoiceBotPlayer(int playerIndex)
+{
+	const char *bot = gEngfuncs.PlayerInfo_ValueForKey
+		? gEngfuncs.PlayerInfo_ValueForKey(playerIndex, "*bot")
+		: NULL;
+	return bot && atoi(bot) > 0;
+}
+
+static int GetLocalVoicePlayerIndex()
+{
+	cl_entity_t *localPlayer = gEngfuncs.GetLocalPlayer ? gEngfuncs.GetLocalPlayer() : NULL;
+	return (localPlayer && localPlayer->index > 0) ? localPlayer->index : gHUD.m_Scoreboard.m_iPlayerNum;
+}
+
+static bool IsEnemyVoicePlayer(int playerIndex)
+{
+	if (playerIndex < 1 || playerIndex > MAX_PLAYERS)
+		return false;
+	const int localIndex = GetLocalVoicePlayerIndex();
+	if (localIndex < 1 || localIndex > MAX_PLAYERS || playerIndex == localIndex)
+		return false;
+	const int localTeam = g_PlayerExtraInfo[localIndex].teamnumber;
+	const int otherTeam = g_PlayerExtraInfo[playerIndex].teamnumber;
+	return (localTeam == TEAM_TERRORIST && otherTeam == TEAM_CT) ||
+		(localTeam == TEAM_CT && otherTeam == TEAM_TERRORIST);
+}
+
+static void ToggleMuteAllVoice()
+{
+	if (!g_InternalVoiceStatus)
+		return;
+
+	const bool mute = gEngfuncs.Cmd_Argc() > 1
+		? atoi(gEngfuncs.Cmd_Argv(1)) != 0
+		: !g_InternalVoiceStatus->IsAllVoiceMuted();
+	g_InternalVoiceStatus->SetMuteAllVoice(mute);
+	gEngfuncs.pfnCenterPrint(mute ? "All players muted" : "All players unmuted");
+}
+
 CVoiceStatus::CVoiceStatus()
 	: m_pHelper(NULL),
 	  m_VoiceHeadModel(0),
@@ -81,6 +120,9 @@ CVoiceStatus::CVoiceStatus()
 	  m_ServerAcked(false),
 	  m_Initialized(false),
 	  m_BanMgrInitialized(false),
+	  m_MuteAllVoice(false),
+	  m_MuteEnemyTeamCvar(NULL),
+	  m_MuteChatCvar(NULL),
 	  m_GameDir(NULL)
 {
 	memset(m_VoiceHeadModels, 0, sizeof(m_VoiceHeadModels));
@@ -106,7 +148,10 @@ int CVoiceStatus::Init(IVoiceStatusHelper *helper)
 
 	gEngfuncs.pfnRegisterVariable("voice_modenable", "1", FCVAR_ARCHIVE);
 	gEngfuncs.pfnRegisterVariable("voice_clientdebug", "0", 0);
+	m_MuteEnemyTeamCvar = gEngfuncs.pfnRegisterVariable("cl_mute_enemy_team", "0", FCVAR_ARCHIVE);
+	m_MuteChatCvar = gEngfuncs.pfnRegisterVariable("cl_mute_chat", "1", FCVAR_ARCHIVE);
 	gEngfuncs.pfnAddCommand("voice_showbanned", ShowBannedPlayers);
+	gEngfuncs.pfnAddCommand("cl_mute_all", ToggleMuteAllVoice);
 	HOOK_MESSAGE(VoiceMask);
 	HOOK_MESSAGE(ReqState);
 
@@ -129,6 +174,7 @@ int CVoiceStatus::VidInit()
 	m_VoicePlayers.Init();
 	m_Talking = false;
 	m_ServerAcked = false;
+	m_MuteAllVoice = false;
 	m_VoiceHeadModelHeight = 45.0f;
 	char *file = (char *)gEngfuncs.COM_LoadFile("scripts/voicemodel.txt", 5, NULL);
 	if (file)
@@ -384,7 +430,7 @@ void CVoiceStatus::UpdateServerState(bool force)
 				break;
 
 			char playerId[16];
-			if (gEngfuncs.GetPlayerUniqueID(playerIndex, playerId) && m_BanMgr.GetPlayerBan(playerId))
+			if (gEngfuncs.GetPlayerUniqueID(playerIndex, playerId) && IsPlayerBlocked(playerIndex))
 				desiredMask |= (uint32)1 << bit;
 			if (m_ServerBannedPlayers[word * 32 + bit])
 				serverMask |= (uint32)1 << bit;
@@ -444,13 +490,75 @@ bool CVoiceStatus::IsInSquelchMode() const
 	return m_InSquelchMode;
 }
 
-bool CVoiceStatus::IsPlayerBlocked(int playerIndex)
+bool CVoiceStatus::IsPlayerIndividuallyBlocked(int playerIndex)
 {
-	if (playerIndex < 1 || playerIndex > VOICE_MAX_PLAYERS || !gEngfuncs.GetPlayerUniqueID)
+	if (playerIndex < 1 || playerIndex > VOICE_MAX_PLAYERS ||
+		playerIndex == GetLocalVoicePlayerIndex() ||
+		IsVoiceBotPlayer(playerIndex) ||
+		!gEngfuncs.GetPlayerUniqueID)
 		return false;
 	char playerId[16];
 	return gEngfuncs.GetPlayerUniqueID(playerIndex, playerId)
 		&& m_BanMgr.GetPlayerBan(playerId);
+}
+
+bool CVoiceStatus::IsPlayerBlocked(int playerIndex)
+{
+	if (playerIndex < 1 || playerIndex > VOICE_MAX_PLAYERS ||
+		playerIndex == GetLocalVoicePlayerIndex() ||
+		IsVoiceBotPlayer(playerIndex))
+		return false;
+	if (m_MuteAllVoice)
+		return true;
+	if (IsEnemyVoiceMuted() && IsEnemyVoicePlayer(playerIndex))
+		return true;
+	return IsPlayerIndividuallyBlocked(playerIndex);
+}
+
+bool CVoiceStatus::IsAllVoiceMuted() const
+{
+	return m_MuteAllVoice;
+}
+
+bool CVoiceStatus::IsEnemyVoiceMuted() const
+{
+	return m_MuteEnemyTeamCvar && m_MuteEnemyTeamCvar->value != 0.0f;
+}
+
+bool CVoiceStatus::IsChatMuteEnabled() const
+{
+	return !m_MuteChatCvar || m_MuteChatCvar->value != 0.0f;
+}
+
+bool CVoiceStatus::IsChatMutedForPlayer(int playerIndex)
+{
+	return IsChatMuteEnabled() && IsPlayerBlocked(playerIndex);
+}
+
+void CVoiceStatus::ClearBlockedTalkingState()
+{
+	for (int playerIndex = 1; playerIndex <= VOICE_MAX_PLAYERS; ++playerIndex)
+	{
+		if (!IsPlayerBlocked(playerIndex))
+			continue;
+		m_VoicePlayers[playerIndex - 1] = false;
+		if (playerIndex <= MAX_PLAYERS)
+			g_PlayerExtraInfo[playerIndex].talking = false;
+	}
+}
+
+void CVoiceStatus::SetMuteAllVoice(bool muted)
+{
+	m_MuteAllVoice = muted;
+	ClearBlockedTalkingState();
+	UpdateServerState(true);
+}
+
+void CVoiceStatus::SetEnemyVoiceMuted(bool muted)
+{
+	gEngfuncs.Cvar_SetValue("cl_mute_enemy_team", muted ? 1.0f : 0.0f);
+	ClearBlockedTalkingState();
+	UpdateServerState(true);
 }
 
 bool CVoiceStatus::IsPlayerAudible(int playerIndex)

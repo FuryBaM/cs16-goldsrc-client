@@ -15,6 +15,7 @@
 #include "cs_vgui.h"
 #include "ui/common/cs_localize.h"
 #include "menu_preview.h"
+#include "platform/discord_rpc.h"
 
 namespace
 {
@@ -33,9 +34,13 @@ struct Box
 
 constexpr Box Panel{24, 22, 592, 436};
 constexpr Box Close{566, 39, 26, 24};
-constexpr Box Tabs[]{{48, 79, 98, 27}, {152, 79, 100, 27}, {258, 79, 72, 27}, {336, 79, 64, 27}, {406, 79, 76, 27}};
-constexpr const char* TabNames[]{"Crosshair", "#CS16_Setting_Viewmodel", "Radar", "HUD", "Menus"};
-static_assert(sizeof(Tabs) / sizeof(Tabs[0]) == sizeof(TabNames) / sizeof(TabNames[0]), "Tab geometry and names must match");
+constexpr Box Tabs[]{
+    {48, 79, 98, 27}, {152, 79, 100, 27}, {258, 79, 72, 27},
+    {336, 79, 64, 27}, {406, 79, 76, 27}, {488, 79, 104, 27}
+};
+constexpr const char* TabNames[]{"Crosshair", "#CS16_Setting_Viewmodel", "Radar", "HUD", "Menus", "Gameplay"};
+static_assert(sizeof(Tabs) / sizeof(Tabs[0]) == sizeof(TabNames) / sizeof(TabNames[0]),
+    "Tab geometry and names must match");
 constexpr Box StylePrev{145, 120, 23, 23}, StyleNext{303, 120, 23, 23};
 constexpr Box OutlinePrev{145, 296, 23, 23}, OutlineNext{303, 296, 23, 23};
 constexpr Box Dot{48, 341, 75, 26}, Tee{132, 341, 88, 26}, Recoil{229, 341, 97, 26};
@@ -86,6 +91,17 @@ constexpr CvarChoices HudOptions[]{
 constexpr Choices PreviewOption{"3D model previews", 122, {"Off", "On"}};
 constexpr CvarChoices MenuOptions[]{
     {{"Game menus", 211, {"Text", "Graphical"}}, "cs_vgui_enable"}
+};
+
+constexpr CvarChoices GameplayOptions[]{
+    {{"Smooth viewmodel blend", 120, {"Off", "On"}}, "cl_viewmodel_blend"},
+    {{"Weapon hand", 152, {"Left", "Right"}}, "cl_righthand"},
+    {{"Classic crosshair recoil", 184, {"Pinned", "Follow"}}, "cl_recoil_crosshair_scale"},
+    {{"Uniform player models", 216, {"Off", "On"}}, "cl_minmodels"},
+    {{"Scoreboard health", 259, {"Off", "On"}}, "scoreboard_showhealth"},
+    {{"Scoreboard money", 291, {"Off", "On"}}, "scoreboard_showmoney"},
+    {{"Steam Rich Presence", 334, {"Off", "On"}}, "cl_steam_rich_presence"},
+    {{"Discord Rich Presence", 366, {"Off", "On"}}, "cl_discord_rpc"}
 };
 
 enum class SliderFmt { Int, Percent, Tenths, InversePercent };
@@ -253,16 +269,18 @@ struct Canvas
     }
 };
 
+int ChoiceSelected(const CvarChoices& option)
+{
+    const float value = CS16VGUI_GetCvarValue(option.cvar);
+    const bool followsHud = option.row.labels[2] != nullptr;
+    return followsHud ? (value < 0.0f ? 0 : value == 0.0f ? 1 : 2) : (value > 0.0f ? 1 : 0);
+}
+
 template <size_t N>
 void DrawChoices(const Canvas& canvas, const CvarChoices (&settings)[N])
 {
     for (const auto& option : settings)
-    {
-        const float value = CS16VGUI_GetCvarValue(option.cvar);
-        const bool followsHud = option.row.labels[2] != nullptr;
-        const int selected = followsHud ? (value < 0.0f ? 0 : value == 0.0f ? 1 : 2) : value != 0.0f;
-        canvas.ChoiceRow(option.row, selected);
-    }
+        canvas.ChoiceRow(option.row, ChoiceSelected(option));
 }
 
 template <size_t N>
@@ -273,8 +291,11 @@ bool ApplyChoice(const CvarChoices (&settings)[N], int x, int y)
         const int selected = ChoiceAt(option.row, x, y);
         if (selected >= 0)
         {
-            const int firstValue = option.row.labels[2] ? -1 : 0;
-            CS16VGUI_SetCvarValue(option.cvar, static_cast<float>(firstValue + selected));
+            if (selected != ChoiceSelected(option))
+            {
+                const int firstValue = option.row.labels[2] ? -1 : 0;
+                CS16VGUI_SetCvarValue(option.cvar, static_cast<float>(firstValue + selected));
+            }
             return true;
         }
     }
@@ -410,6 +431,21 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
         surface->DrawFlushText();
         return;
     }
+    if (m_tab == Tab::Gameplay)
+    {
+        c.Rect({48, 250, 544, 1}, Line);
+        c.Rect({48, 325, 544, 1}, Line);
+        DrawChoices(c, GameplayOptions);
+        const bool discordMissingAppId =
+            CS16VGUI_GetCvarValue("cl_discord_rpc") > 0.0f && !CS16Discord_HasValidAppId();
+        c.Text(48, 408,
+            discordMissingAppId
+                ? "Set cl_discord_appid in console to connect Discord RPC."
+                : "Bind F to inspect or +lookatweapon for smooth weapon inspect.",
+            discordMissingAppId ? GuiColor{255, 135, 117, 255} : Muted);
+        surface->DrawFlushText();
+        return;
+    }
 
     auto profile = CS16Crosshair_GetProfile();
     c.Text(48, 125, "Style", Ink);
@@ -506,6 +542,11 @@ bool CCS16SettingsOverlay::Press(int px, int py, int width, int height)
             CS16MenuPreview_SetEnabled(preview != 0);
         else
             ApplyChoice(MenuOptions, x, y);
+        return false;
+    }
+    if (m_tab == Tab::Gameplay)
+    {
+        ApplyChoice(GameplayOptions, x, y);
         return false;
     }
     if (PasteCode.Has(x, y))

@@ -213,6 +213,29 @@ static bool GetVoiceMuteId( int playerIndex, const hud_player_info_t& info, char
 	return gEngfuncs.GetPlayerUniqueID( playerIndex, outId ) != 0;
 }
 
+static bool IsSafeSpectateName( const char* name )
+{
+	if ( !name || !name[0] )
+		return false;
+	for ( const unsigned char* p = reinterpret_cast<const unsigned char*>( name ); *p; ++p )
+	{
+		if ( *p < 0x20 || *p == '"' || *p == ';' )
+			return false;
+	}
+	return true;
+}
+
+static bool CanSpectatePlayer( int playerIndex, const hud_player_info_t& info )
+{
+	if ( !g_iUser1 || info.thisplayer || playerIndex < 1 || playerIndex > MAX_PLAYERS ||
+		playerIndex == g_iUser2 || g_PlayerExtraInfo[playerIndex].dead )
+		return false;
+	const int team = g_PlayerExtraInfo[playerIndex].teamnumber;
+	if ( team != TEAM_TERRORIST && team != TEAM_CT )
+		return false;
+	return ( gEngfuncs.IsSpectateOnly && gEngfuncs.IsSpectateOnly() ) || IsSafeSpectateName( info.name );
+}
+
 bool CHudScoreboard :: MatchesSelectedPlayer( const hud_player_info_t& player ) const
 {
 	if ( m_selectedPlayer < 1 || m_selectedPlayer >= MAX_PLAYERS ||
@@ -227,7 +250,15 @@ bool CHudScoreboard :: MatchesSelectedPlayer( const hud_player_info_t& player ) 
 			memcmp( currentVoiceId, m_selectedVoiceId, sizeof( currentVoiceId ) ) != 0 )
 			return false;
 	}
-	return m_selectedHasSteamProfile || m_selectedCanMuteVoice;
+	if ( m_selectedCanSpectate )
+	{
+		if ( !CanSpectatePlayer( m_selectedPlayer, player ) )
+			return false;
+		if ( !m_selectedHasSteamProfile && !m_selectedCanMuteVoice &&
+			strcmp( player.name, m_selectedPlayerName ) != 0 )
+			return false;
+	}
+	return m_selectedHasSteamProfile || m_selectedCanMuteVoice || m_selectedCanSpectate;
 }
 
 bool CHudScoreboard :: CanUsePlayerMenu() const
@@ -256,7 +287,11 @@ bool CHudScoreboard :: LeavePlayerMenuMode()
 	m_selectedSteamId = 0;
 	m_selectedHasSteamProfile = false;
 	m_selectedCanMuteVoice = false;
+	m_selectedCanSpectate = false;
 	memset( m_selectedVoiceId, 0, sizeof( m_selectedVoiceId ) );
+	memset( m_selectedPlayerName, 0, sizeof( m_selectedPlayerName ) );
+	m_muteAllButton = {};
+	m_muteEnemiesButton = {};
 	m_menuActionCount = 0;
 	m_pointerX = m_pointerY = -1;
 	CS16VGUI_SetScoreboardCursorVisible( 0 );
@@ -271,7 +306,7 @@ int CHudScoreboard :: PlayerAtCursor( int x, int y ) const
 	for ( int player = 1; player < MAX_PLAYERS; ++player )
 	{
 		const PlayerMenuRow& row = m_playerMenuRows[player];
-		if ( ( row.hasSteamProfile || row.canMuteVoice ) &&
+		if ( ( row.hasSteamProfile || row.canMuteVoice || row.canSpectate ) &&
 			y >= row.top && y < row.bottom )
 			return player;
 	}
@@ -315,18 +350,35 @@ void CHudScoreboard :: PlayerMenuClick( int x, int y, bool rightButton )
 					m_menuActionCount = 0;
 					gEngfuncs.pfnCenterPrint( copied ? "Steam profile link copied" : "Could not copy profile link" );
 				}
+				else if ( action == ActionCopySteamId )
+				{
+					const bool copied = CS16Steam_CopySteamId( m_selectedSteamId );
+					m_selectedPlayer = 0;
+					m_menuActionCount = 0;
+					gEngfuncs.pfnCenterPrint( copied ? "SteamID copied" : "Could not copy SteamID" );
+				}
 				else if ( action == ActionToggleVoiceMute )
 				{
 					CVoiceStatus* const voice = GetClientVoiceMgr();
-					const bool mute = voice && !voice->IsPlayerBlocked( m_selectedPlayer );
+					const bool mute = voice && !voice->IsPlayerIndividuallyBlocked( m_selectedPlayer );
 					if ( voice )
 						voice->SetPlayerBlockedState( m_selectedPlayer, mute );
-					const bool applied = voice && voice->IsPlayerBlocked( m_selectedPlayer ) == mute;
+					const bool applied = voice && voice->IsPlayerIndividuallyBlocked( m_selectedPlayer ) == mute;
+					const bool chatMuted = voice && voice->IsChatMuteEnabled();
 					m_selectedPlayer = 0;
 					m_menuActionCount = 0;
 					gEngfuncs.pfnCenterPrint( applied
-						? ( mute ? "Player voice muted" : "Player voice unmuted" )
-						: "Could not change voice mute" );
+						? ( chatMuted
+							? ( mute ? "Player muted" : "Player unmuted" )
+							: ( mute ? "Player voice muted" : "Player voice unmuted" ) )
+						: "Could not change mute" );
+				}
+				else if ( action == ActionSpectatePlayer )
+				{
+					const int target = m_selectedPlayer;
+					UserCmd_HideScores();
+					if ( !gHUD.m_Spectator.SpectatePlayer( target ) )
+						gEngfuncs.pfnCenterPrint( "Could not spectate player" );
 				}
 			}
 			return;
@@ -337,6 +389,29 @@ void CHudScoreboard :: PlayerMenuClick( int x, int y, bool rightButton )
 
 	if ( rightButton )
 		return;
+
+	if ( m_muteAllButton.Contains( x, y ) )
+	{
+		CVoiceStatus* const voice = GetClientVoiceMgr();
+		if ( voice )
+		{
+			const bool mute = !voice->IsAllVoiceMuted();
+			voice->SetMuteAllVoice( mute );
+			gEngfuncs.pfnCenterPrint( mute ? "All players muted" : "All players unmuted" );
+		}
+		return;
+	}
+	if ( m_muteEnemiesButton.Contains( x, y ) )
+	{
+		CVoiceStatus* const voice = GetClientVoiceMgr();
+		if ( voice )
+		{
+			const bool mute = !voice->IsEnemyVoiceMuted();
+			voice->SetEnemyVoiceMuted( mute );
+			gEngfuncs.pfnCenterPrint( mute ? "Enemy team muted" : "Enemy team unmuted" );
+		}
+		return;
+	}
 
 	const int player = PlayerAtCursor( x, y );
 	if ( !player )
@@ -356,21 +431,92 @@ void CHudScoreboard :: PlayerMenuClick( int x, int y, bool rightButton )
 			memcmp( currentVoiceId, rowInfo.voiceId, sizeof( currentVoiceId ) ) != 0 ) )
 		return;
 
-	if ( !rowInfo.hasSteamProfile && !rowInfo.canMuteVoice )
+	if ( rowInfo.canSpectate && !CanSpectatePlayer( player, info ) )
+		return;
+
+	if ( !rowInfo.hasSteamProfile && !rowInfo.canMuteVoice && !rowInfo.canSpectate )
 		return;
 
 	m_selectedPlayer = player;
 	m_selectedSteamId = rowInfo.hasSteamProfile ? info.m_nSteamID : 0;
 	m_selectedHasSteamProfile = rowInfo.hasSteamProfile;
 	m_selectedCanMuteVoice = rowInfo.canMuteVoice;
+	m_selectedCanSpectate = rowInfo.canSpectate;
 	if ( rowInfo.canMuteVoice )
 		memcpy( m_selectedVoiceId, currentVoiceId, sizeof( m_selectedVoiceId ) );
 	else
 		memset( m_selectedVoiceId, 0, sizeof( m_selectedVoiceId ) );
+	strncpy( m_selectedPlayerName, info.name, sizeof( m_selectedPlayerName ) - 1 );
+	m_selectedPlayerName[sizeof( m_selectedPlayerName ) - 1] = '\0';
 	m_menuLeft = x + 8;
 	m_menuTop = y + 8;
 	m_menuRowHeight = 0;
 	m_menuActionCount = 0;
+}
+
+void CHudScoreboard :: DrawScoreboardToolbar()
+{
+	m_muteAllButton = {};
+	m_muteEnemiesButton = {};
+	if ( !m_playerMenuMode )
+		return;
+
+	CVoiceStatus* const voice = GetClientVoiceMgr();
+	if ( !voice )
+		return;
+
+	const bool allMuted = voice->IsAllVoiceMuted();
+	const bool enemiesMuted = voice->IsEnemyVoiceMuted();
+	const char* const muteAllLabel = allMuted ? "Unmute all" : "Mute all";
+	const char* const muteEnemiesLabel = enemiesMuted ? "Unmute enemies" : "Mute enemies";
+
+	int allTextW = 0, allTextH = 0;
+	int enemiesTextW = 0, enemiesTextH = 0;
+	if ( !CS16VGUI2_GetHudStringSize( muteAllLabel, &allTextW, &allTextH ) ||
+		!CS16VGUI2_GetHudStringSize( muteEnemiesLabel, &enemiesTextW, &enemiesTextH ) )
+		return;
+
+	const int padX = 8;
+	const int gap = 6;
+	const int textHeight = max( allTextH, enemiesTextH );
+	const int barHeight = textHeight + 8;
+	const int barTop = ( ystart >= barHeight + 6 ) ? ( ystart - barHeight - 4 ) : ( yend - barHeight - 4 );
+	if ( barTop < 2 || barTop + barHeight > ScreenHeight - 2 )
+		return;
+
+	const int enemiesWidth = enemiesTextW + 2 * padX;
+	const int allWidth = allTextW + 2 * padX;
+	if ( xend - xstart < enemiesWidth + allWidth + gap )
+		return;
+
+	m_muteEnemiesButton = { xend - enemiesWidth, barTop, xend, barTop + barHeight };
+	m_muteAllButton = { m_muteEnemiesButton.left - gap - allWidth, barTop, m_muteEnemiesButton.left - gap, barTop + barHeight };
+
+	auto drawButton = [&]( const ToolbarButton& btn, const char* label, bool active )
+	{
+		const bool hovered = !m_selectedPlayer && btn.Contains( m_pointerX, m_pointerY );
+		const int width = btn.right - btn.left;
+		const int height = btn.bottom - btn.top;
+		if ( active )
+		{
+			CS16VGUI2_DrawHudOverlayRect( btn.left, btn.top, width, height, 220, 75, 70, 255 );
+			CS16VGUI2_DrawHudOverlayRect( btn.left + 1, btn.top + 1, width - 2, height - 2,
+				hovered ? 110 : 70, hovered ? 34 : 22, hovered ? 30 : 20, 245 );
+			DrawUtils::DrawHudOverlayString( btn.left + padX, btn.top + ( height - textHeight ) / 2,
+				btn.right - padX, label, 255, 195, 185 );
+		}
+		else
+		{
+			CS16VGUI2_DrawHudOverlayRect( btn.left, btn.top, width, height, 255, 140, 0, 255 );
+			CS16VGUI2_DrawHudOverlayRect( btn.left + 1, btn.top + 1, width - 2, height - 2,
+				hovered ? 150 : 12, hovered ? 83 : 9, hovered ? 0 : 5, hovered ? 170 : 240 );
+			DrawUtils::DrawHudOverlayString( btn.left + padX, btn.top + ( height - textHeight ) / 2,
+				btn.right - padX, label, 255, 215, 155 );
+		}
+	};
+
+	drawButton( m_muteAllButton, muteAllLabel, allMuted );
+	drawButton( m_muteEnemiesButton, muteEnemiesLabel, enemiesMuted );
 }
 
 void CHudScoreboard :: DrawPlayerMenu()
@@ -388,7 +534,8 @@ void CHudScoreboard :: DrawPlayerMenu()
 	if ( cached.hasSteamProfile != m_selectedHasSteamProfile ||
 		( m_selectedHasSteamProfile && cached.steamId != m_selectedSteamId ) ||
 		cached.canMuteVoice != m_selectedCanMuteVoice ||
-		( m_selectedCanMuteVoice && memcmp( cached.voiceId, m_selectedVoiceId, sizeof( m_selectedVoiceId ) ) != 0 ) )
+		( m_selectedCanMuteVoice && memcmp( cached.voiceId, m_selectedVoiceId, sizeof( m_selectedVoiceId ) ) != 0 ) ||
+		cached.canSpectate != m_selectedCanSpectate )
 	{
 		m_selectedPlayer = 0;
 		m_menuActionCount = 0;
@@ -404,7 +551,7 @@ void CHudScoreboard :: DrawPlayerMenu()
 		return;
 	}
 
-	const char* labels[3]{};
+	const char* labels[5]{};
 	int count = 0;
 	if ( m_selectedHasSteamProfile )
 	{
@@ -412,13 +559,23 @@ void CHudScoreboard :: DrawPlayerMenu()
 		labels[count++] = "Open Steam profile";
 		m_menuActions[count] = ActionCopyProfileLink;
 		labels[count++] = "Copy profile link";
+		m_menuActions[count] = ActionCopySteamId;
+		labels[count++] = "Copy SteamID";
 	}
 	if ( m_selectedCanMuteVoice )
 	{
 		CVoiceStatus* const voice = GetClientVoiceMgr();
-		const bool muted = voice && voice->IsPlayerBlocked( m_selectedPlayer );
+		const bool muted = voice && voice->IsPlayerIndividuallyBlocked( m_selectedPlayer );
+		const bool chatMuted = voice && voice->IsChatMuteEnabled();
 		m_menuActions[count] = ActionToggleVoiceMute;
-		labels[count++] = muted ? "Unmute voice" : "Mute voice";
+		labels[count++] = chatMuted
+			? ( muted ? "Unmute player" : "Mute player" )
+			: ( muted ? "Unmute voice" : "Mute voice" );
+	}
+	if ( m_selectedCanSpectate )
+	{
+		m_menuActions[count] = ActionSpectatePlayer;
+		labels[count++] = "Spectate player";
 	}
 	m_menuActionCount = count;
 	if ( count <= 0 )
@@ -623,7 +780,10 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 	if ( layered )
 		CS16VGUI2_EndHudScoreboard();
 	if ( m_playerMenuMode )
+	{
+		DrawScoreboardToolbar();
 		DrawPlayerMenu();
+	}
 	return 1;
 }
 
@@ -826,12 +986,14 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 		char voiceId[16]{};
 		const bool hasProfile = HasSteamProfile( pl_info->m_nSteamID );
 		const bool canMute = GetVoiceMuteId( best_player, *pl_info, voiceId );
-		if ( m_playerMenuMode && ( hasProfile || canMute ) )
+		const bool canSpectate = CanSpectatePlayer( best_player, *pl_info );
+		if ( m_playerMenuMode && ( hasProfile || canMute || canSpectate ) )
 		{
 			PlayerMenuRow& menuRow = m_playerMenuRows[best_player];
 			menuRow.steamId = hasProfile ? pl_info->m_nSteamID : 0;
 			menuRow.hasSteamProfile = hasProfile;
 			menuRow.canMuteVoice = canMute;
+			menuRow.canSpectate = canSpectate;
 			if ( canMute )
 				memcpy( menuRow.voiceId, voiceId, sizeof( menuRow.voiceId ) );
 			else
@@ -841,7 +1003,10 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 
 			const bool isSelected = best_player == m_selectedPlayer &&
 				( !m_selectedHasSteamProfile || pl_info->m_nSteamID == m_selectedSteamId ) &&
-				( !m_selectedCanMuteVoice || memcmp( voiceId, m_selectedVoiceId, sizeof( voiceId ) ) == 0 );
+				( !m_selectedCanMuteVoice || memcmp( voiceId, m_selectedVoiceId, sizeof( voiceId ) ) == 0 ) &&
+				( !m_selectedCanSpectate || ( canSpectate &&
+					( m_selectedHasSteamProfile || m_selectedCanMuteVoice ||
+						strcmp( pl_info->name, m_selectedPlayerName ) == 0 ) ) );
 			if ( isSelected ||
 				( !m_selectedPlayer && m_pointerX >= xstart && m_pointerX < xend &&
 					m_pointerY >= contentY && m_pointerY < contentY + contentHeight ) )

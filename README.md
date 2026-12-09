@@ -270,6 +270,9 @@ cs_vgui_reload_commandmenu   // reload commandmenu.txt
 inspect                      // play the current weapon model's inspect sequence, if present
 +lookatweapon                // CS2-style alias for weapon inspect
 cl_viewmodel_blend 1         // smooth viewmodel transitions (0 = classic GoldSrc for non-inspect sequences)
+cl_mute_all [0|1]            // toggle (or set) session-wide voice and chat mute
+cl_mute_enemy_team 0         // 1 = mute opposing team voice and chat (archived)
+cl_mute_chat 1               // 1 = hide text chat from muted players (archived)
 cs_test_centertext           // test the centered text HUD layer
 cs_test_centertext #Cant_buy 90  // replay a localized message with arguments
 cs_localize_status Cant_buy  // list loaded resource files, resolve one token
@@ -287,6 +290,10 @@ Reloading, firing, or switching weapons blends smoothly out of the animation,
 and pressing inspect during weapon draw or right after reload crossfades
 directly into inspect. Set `cl_viewmodel_blend 0` to keep classic unblended
 non-inspect transitions while keeping inspect transitions smooth.
+
+Right-click while holding Tab to unlock the scoreboard cursor and use `Mute all`,
+`Mute enemies`, per-player `Mute player` / `Unmute player`, `Copy SteamID`,
+Steam profile actions, and `Spectate player` while spectating.
 
 Disable the new viewport and use classic text menus:
 
@@ -379,6 +386,9 @@ bind "F9" "cs_settings"
 - **Menus** controls 3D model previews for the team, class, and buy menus,
   along with the choice between graphical and text menus. The archived
   `cs_vgui_3d_preview` setting also works from the console.
+- **Gameplay** toggles smooth viewmodel blending (`cl_viewmodel_blend`),
+  weapon hand, classic crosshair recoil tracking, uniform player models,
+  scoreboard health/money columns, and Steam/Discord Rich Presence.
 
 ### Crosshair
 
