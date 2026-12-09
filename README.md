@@ -21,6 +21,12 @@ engine, renderer, or UI APIs.
 · [Report an issue](https://github.com/FuryBaM/cs16-goldsrc-client/issues)
 · [Join the Discord community](https://discord.gg/MdNWANmans)
 
+## Video preview
+
+3D previews in the class selection and buy menus.
+
+https://github.com/user-attachments/assets/07759748-c6cf-4b6d-bda3-c577302865ab
+
 ## Steam Guides
 
 If you prefer a step-by-step setup guide with screenshots, or want to rate and
