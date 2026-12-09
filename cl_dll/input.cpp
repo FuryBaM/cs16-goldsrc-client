@@ -533,7 +533,13 @@ void IN_DuckDown(void)
 
 }
 void IN_DuckUp(void) {KeyUp(&in_duck);}
-void IN_ReloadDown(void) {KeyDown(&in_reload);}
+void IN_ReloadDown(void)
+{
+	const bool wasDown = (in_reload.state & 1) != 0;
+	KeyDown(&in_reload);
+	if (!wasDown && (in_reload.state & 1))
+		CS16WeaponInspect_OnReloadPressed();
+}
 void IN_ReloadUp(void) {KeyUp(&in_reload);}
 void IN_Alt1Down(void) {KeyDown(&in_alt1);}
 void IN_Alt1Up(void) {KeyUp(&in_alt1);}
@@ -781,15 +787,24 @@ void CL_DLLEXPORT CL_CreateMove ( float frametime, struct usercmd_s *cmd, int ac
 	//
 	// set button and flag bits
 	//
+	int pressedButtons = 0;
+	if (in_attack.state & 2)
+		pressedButtons |= IN_ATTACK;
+	if (in_attack2.state & 2)
+		pressedButtons |= IN_ATTACK2;
 	cmd->buttons = CL_ButtonBits( 1 );
-	if (!active || cmd->weaponselect || (cmd->buttons & (IN_ATTACK | IN_ATTACK2)))
-		CS16WeaponInspect_Cancel();
-	else if (cmd->buttons & IN_RELOAD)
-		CS16WeaponInspect_InterruptForReload();
 
 	// If they're in a modal dialog, ignore the attack button.
 	if(GetClientVoiceMgr()->IsInSquelchMode())
+	{
 		cmd->buttons &= ~IN_ATTACK;
+		pressedButtons &= ~IN_ATTACK;
+	}
+
+	if (!active)
+		CS16WeaponInspect_Cancel();
+	else
+		CS16WeaponInspect_OnButtons(cmd->buttons, pressedButtons);
 
 	// Using joystick?
 	if ( in_joystick->value )

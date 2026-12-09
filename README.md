@@ -268,6 +268,8 @@ cs_vgui_hide                 // close the active VGUI panel
 cs_vgui2_status              // print VGUI2 interface status
 cs_vgui_reload_commandmenu   // reload commandmenu.txt
 inspect                      // play the current weapon model's inspect sequence, if present
++lookatweapon                // CS2-style alias for weapon inspect
+cl_viewmodel_blend 1         // smooth viewmodel transitions (0 = classic GoldSrc for non-inspect sequences)
 cs_test_centertext           // test the centered text HUD layer
 cs_test_centertext #Cant_buy 90  // replay a localized message with arguments
 cs_localize_status Cant_buy  // list loaded resource files, resolve one token
@@ -280,8 +282,11 @@ cl_viewmodel_strafe_lean_angle 3.5 // maximum strafe lean in degrees (0 to 7)
 cl_viewmodel_strafe_lean_speed 1   // strafe lean response speed multiplier (0.25 to 3)
 ```
 
-Bind weapon inspect with `bind "f" "inspect"`. Reloading, firing, or switching
-weapons interrupts the animation.
+Bind weapon inspect with `bind "f" "inspect"` or `bind "f" "+lookatweapon"`.
+Reloading, firing, or switching weapons blends smoothly out of the animation,
+and pressing inspect during weapon draw or right after reload crossfades
+directly into inspect. Set `cl_viewmodel_blend 0` to keep classic unblended
+non-inspect transitions while keeping inspect transitions smooth.
 
 Disable the new viewport and use classic text menus:
 

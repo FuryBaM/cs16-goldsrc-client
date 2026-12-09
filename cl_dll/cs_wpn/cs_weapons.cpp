@@ -47,6 +47,7 @@
 #include "pm_shared.h"
 #include "GameStudioModelRenderer.h"
 #include "ammohistory.h"
+#include "weapon_inspect.h"
 #ifndef min
 #define min(a,b)  (((a) < (b)) ? (a) : (b))
 #endif
@@ -1379,6 +1380,35 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
 	if ( g_runfuncs && ( HUD_GetWeaponAnim() != to->client.weaponanim ) )
 		// Force a fixed anim down to viewmodel
 		HUD_SendWeaponAnim( to->client.weaponanim, to->client.m_iId, 2, 1 );
+
+	if (g_runfuncs)
+	{
+		CBasePlayerWeapon* pFinalWeapon = pWeapon;
+		if (to->client.m_iId > 0 && to->client.m_iId < MAX_WEAPONS && g_pWpns[to->client.m_iId])
+			pFinalWeapon = g_pWpns[to->client.m_iId];
+
+		const float rawDefaultFov = gEngfuncs.pfnGetCvarFloat("default_fov");
+		const float defaultFov = rawDefaultFov > 0.0f ? rawDefaultFov : 90.0f;
+		const int weaponId = to->client.m_iId;
+		CS16WeaponInspectWeaponState inspectState;
+		inspectState.weaponId = weaponId;
+		inspectState.weaponState = pFinalWeapon->m_iWeaponState;
+		inspectState.holdingShield = g_bHoldingShield;
+		inspectState.inReload = pFinalWeapon->m_fInReload != 0;
+		inspectState.inSpecialReload = pFinalWeapon->m_fInSpecialReload != 0;
+		inspectState.pinPulled = pFinalWeapon->m_flStartThrow != 0.0f;
+		inspectState.shieldDrawn = g_bHoldingShield &&
+			((pFinalWeapon->m_iWeaponState & WPNSTATE_SHIELD_DRAWN) != 0);
+		inspectState.zoomed = g_lastFOV > 0.0f && g_lastFOV < defaultFov - 1.0f;
+		inspectState.hasSecondaryAnim = pFinalWeapon->HasSecondaryAttack() &&
+			(g_bHoldingShield ||
+			 (weaponId != WEAPON_GLOCK18 && weaponId != WEAPON_FAMAS &&
+			  weaponId != WEAPON_HEGRENADE && weaponId != WEAPON_FLASHBANG &&
+			  weaponId != WEAPON_SMOKEGRENADE));
+		inspectState.nextPrimaryAttack = pFinalWeapon->m_flNextPrimaryAttack;
+		inspectState.updatedTime = gEngfuncs.GetClientTime();
+		CS16WeaponInspect_UpdateWeaponState(inspectState);
+	}
 
 	if (pWeapon->m_iPrimaryAmmoType < MAX_AMMO_TYPES)
 	{

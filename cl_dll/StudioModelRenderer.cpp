@@ -752,7 +752,7 @@ void CStudioModelRenderer::StudioSetupBones(const CS16WeaponInspectPose& inspect
 		}
 	}
 
-	if (!inspecting && m_fDoInterp && m_pCurrentEntity->latched.sequencetime && (m_pCurrentEntity->latched.sequencetime + 0.2 > m_clTime) && (m_pCurrentEntity->latched.prevsequence < m_pStudioHeader->numseq))
+	if (!inspecting && inspect.blend <= 0.0f && m_fDoInterp && m_pCurrentEntity->latched.sequencetime && (m_pCurrentEntity->latched.sequencetime + 0.2 > m_clTime) && (m_pCurrentEntity->latched.prevsequence < m_pStudioHeader->numseq))
 	{
 		static float pos1b[MAXSTUDIOBONES][3];
 		static vec4_t q1b[MAXSTUDIOBONES];
@@ -814,18 +814,67 @@ void CStudioModelRenderer::StudioSetupBones(const CS16WeaponInspectPose& inspect
 		}
 	}
 
-	// Keep the last rendered inspect pose while normal weapon animation
-	// advances independently underneath the transition.
-	static float inspectPosition[MAXSTUDIOBONES][3];
-	static vec4_t inspectRotation[MAXSTUDIOBONES];
-	if (inspecting)
+	// Maintain a continuous live viewmodel pose cache so inspect, reload, draw,
+	// and normal sequence transitions crossfade from the exact last rendered pose.
+	static const model_t* s_poseModel = nullptr;
+	static const studiohdr_t* s_poseHeader = nullptr;
+	static int s_poseNumBones = 0;
+	static bool s_hasLastPose = false;
+	static bool s_hasBlendFromPose = false;
+	static float s_lastPos[MAXSTUDIOBONES][3];
+	static vec4_t s_lastQuat[MAXSTUDIOBONES];
+	static float s_blendFromPos[MAXSTUDIOBONES][3];
+	static vec4_t s_blendFromQuat[MAXSTUDIOBONES];
+
+	if (inspect.resetPoseCache)
 	{
-		memcpy(inspectPosition, pos, m_pStudioHeader->numbones * sizeof(pos[0]));
-		memcpy(inspectRotation, q, m_pStudioHeader->numbones * sizeof(q[0]));
+		s_poseModel = nullptr;
+		s_poseHeader = nullptr;
+		s_poseNumBones = 0;
+		s_hasLastPose = false;
+		s_hasBlendFromPose = false;
 	}
-	else if (inspect.blend > 0.0f)
+
+	if (inspect.trackViewPose)
 	{
-		StudioSlerpBones(q, pos, inspectRotation, inspectPosition, inspect.blend);
+		const int numBones = m_pStudioHeader->numbones;
+		const bool validBones = numBones > 0 && numBones <= MAXSTUDIOBONES;
+		const bool sameSkeleton = validBones &&
+			s_poseModel == m_pCurrentEntity->model &&
+			s_poseHeader == m_pStudioHeader &&
+			s_poseNumBones == numBones;
+		if (!sameSkeleton)
+		{
+			s_hasLastPose = false;
+			s_hasBlendFromPose = false;
+		}
+
+		if (inspect.captureBlendFrom)
+		{
+			if (s_hasLastPose && sameSkeleton)
+			{
+				memcpy(s_blendFromPos, s_lastPos, numBones * sizeof(s_lastPos[0]));
+				memcpy(s_blendFromQuat, s_lastQuat, numBones * sizeof(s_lastQuat[0]));
+				s_hasBlendFromPose = true;
+			}
+			else
+			{
+				s_hasBlendFromPose = false;
+			}
+		}
+
+		if (inspect.blend > 0.0f && s_hasBlendFromPose && sameSkeleton)
+			StudioSlerpBones(q, pos, s_blendFromQuat, s_blendFromPos, inspect.blend);
+
+		if (validBones)
+		{
+			memcpy(s_lastPos, pos, numBones * sizeof(s_lastPos[0]));
+			memcpy(s_lastQuat, q, numBones * sizeof(s_lastQuat[0]));
+			s_poseModel = m_pCurrentEntity->model;
+			s_poseHeader = m_pStudioHeader;
+			s_poseNumBones = numBones;
+			s_hasLastPose = true;
+		}
 	}
 
 	const bool hardware = IEngineStudio.IsHardware() != 0;
@@ -1044,10 +1093,14 @@ int CStudioModelRenderer::StudioDrawModel(int flags)
 	else
 	{
 		CS16WeaponInspectPose inspect;
-		// Apply the inspect pose only in the renderer. Predicted and server
-		// weapon sequences, timings and studio events keep their own state.
-		if ((flags & STUDIO_RENDER) &&
-			CS16WeaponInspect_Pose(m_pCurrentEntity, m_pStudioHeader, m_clTime, inspect))
+		const bool isViewModel = (flags & STUDIO_RENDER) &&
+			m_pCurrentEntity == gEngfuncs.GetViewModel();
+		// Apply inspect and pose tracking only in the viewmodel render pass.
+		// Predicted and server weapon sequences, timings and studio events keep
+		// their own state.
+		if (isViewModel &&
+			(CS16WeaponInspect_Pose(m_pCurrentEntity, m_pStudioHeader, m_clTime, inspect) ||
+			 inspect.resetPoseCache))
 			StudioSetupBones(inspect);
 		else
 			StudioSetupBones();
