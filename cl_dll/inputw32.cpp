@@ -169,6 +169,19 @@ HANDLE	s_hMouseDoneQuitEvent = 0;
 static HHOOK s_menuEscapeHook = NULL;
 static volatile LONG s_menuEscapeClosePending = 0;
 static bool s_swallowMenuEscapeUp = false;
+static HHOOK s_buyMenuBackHook = NULL;
+static volatile LONG s_buyMenuBackPending = 0;
+static bool s_buyMenuOwnsRightClick = false;
+
+static bool CS16_IsBuyMenu(int menu)
+{
+	return menu >= CS_MENU_BUY && menu <= CS_MENU_BUY_EQUIPMENT;
+}
+
+bool CS16_IsBuyMenuRightClickConsumed(void)
+{
+	return s_buyMenuOwnsRightClick || CS16_IsBuyMenu(CS16VGUI_GetCurrentMenu());
+}
 
 static LRESULT CALLBACK CS16_MenuEscapeKeyboardHook(int code, WPARAM key, LPARAM flags)
 {
@@ -197,16 +210,46 @@ static LRESULT CALLBACK CS16_MenuEscapeKeyboardHook(int code, WPARAM key, LPARAM
 	return CallNextHookEx(s_menuEscapeHook, code, key, flags);
 }
 
-void CS16_InstallMenuEscapeHook(void)
+static LRESULT CALLBACK CS16_BuyMenuMouseHook(int code, WPARAM message, LPARAM mouse)
+{
+	if (code == HC_ACTION)
+	{
+		if (message == WM_RBUTTONDOWN || message == WM_RBUTTONDBLCLK)
+		{
+			const int menu = CS16VGUI_GetCurrentMenu();
+			s_buyMenuOwnsRightClick = CS16_IsBuyMenu(menu);
+			if (s_buyMenuOwnsRightClick)
+			{
+				// Handle this before the click reaches VGUI or a gameplay binding.
+				InterlockedExchange(&s_buyMenuBackPending, menu);
+				return 1;
+			}
+		}
+		else if (message == WM_RBUTTONUP && s_buyMenuOwnsRightClick)
+		{
+			// Keep ownership through release. The engine can dispatch the same
+			// click after HUD_Frame hides the menu.
+			return 1;
+		}
+	}
+	return CallNextHookEx(s_buyMenuBackHook, code, message, mouse);
+}
+
+void CS16_InstallMenuInputHooks(void)
 {
 	if (!s_menuEscapeHook)
 	{
 		s_menuEscapeHook = SetWindowsHookEx(WH_KEYBOARD,
 			CS16_MenuEscapeKeyboardHook, NULL, GetCurrentThreadId());
 	}
+	if (!s_buyMenuBackHook)
+	{
+		s_buyMenuBackHook = SetWindowsHookEx(WH_MOUSE,
+			CS16_BuyMenuMouseHook, NULL, GetCurrentThreadId());
+	}
 }
 
-void CS16_RemoveMenuEscapeHook(void)
+void CS16_RemoveMenuInputHooks(void)
 {
 	if (s_menuEscapeHook)
 	{
@@ -215,16 +258,30 @@ void CS16_RemoveMenuEscapeHook(void)
 	}
 	InterlockedExchange(&s_menuEscapeClosePending, 0);
 	s_swallowMenuEscapeUp = false;
+	if (s_buyMenuBackHook)
+	{
+		UnhookWindowsHookEx(s_buyMenuBackHook);
+		s_buyMenuBackHook = NULL;
+	}
+	InterlockedExchange(&s_buyMenuBackPending, 0);
+	s_buyMenuOwnsRightClick = false;
 }
 
 bool CS16_ConsumeMenuEscapeHookRequest(void)
 {
 	return InterlockedExchange(&s_menuEscapeClosePending, 0) != 0;
 }
+
+int CS16_ConsumeBuyMenuBackRequest(void)
+{
+	return InterlockedExchange(&s_buyMenuBackPending, 0);
+}
 #else
-void CS16_InstallMenuEscapeHook(void) {}
-void CS16_RemoveMenuEscapeHook(void) {}
+void CS16_InstallMenuInputHooks(void) {}
+void CS16_RemoveMenuInputHooks(void) {}
 bool CS16_ConsumeMenuEscapeHookRequest(void) { return false; }
+int CS16_ConsumeBuyMenuBackRequest(void) { return 0; }
+bool CS16_IsBuyMenuRightClickConsumed(void) { return false; }
 #endif
 
 
@@ -484,6 +541,9 @@ void CL_DLLEXPORT IN_MouseEvent (int mstate)
 	int		i;
 
 	const int rightButton = 1 << 1;
+	if ( ( mstate & rightButton ) && CS16_IsBuyMenuRightClickConsumed() )
+		mstate &= ~rightButton;
+
 	if ( !iMouseInUse && !g_iVisibleMouse && ( mstate & rightButton ) &&
 		!( ( mouse_oldbuttonstate | s_scoreboardMouseButtons ) & rightButton ) )
 		gHUD.m_Scoreboard.EnterPlayerMenuMode();

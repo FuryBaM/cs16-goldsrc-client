@@ -507,6 +507,15 @@ void CL_DLLEXPORT HUD_Frame(double time)
 	if (CS16_ConsumeMenuEscapeHookRequest())
 		CS16_CloseTopmostMenu();
 
+	const int buyMenuBack = CS16_ConsumeBuyMenuBackRequest();
+	if (buyMenuBack && CS16VGUI_GetCurrentMenu() == buyMenuBack)
+	{
+		if (buyMenuBack == CS_MENU_BUY)
+			CS16VGUI_HideMenu();
+		else
+			CS16VGUI_KeyInput(1, '9', nullptr);
+	}
+
 	const int pendingSelectionMenu = CS16_ConsumePendingSelectionMenuRequest();
 	if (pendingSelectionMenu)
 		CS16VGUI_ShowMenu(pendingSelectionMenu);

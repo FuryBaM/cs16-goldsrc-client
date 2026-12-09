@@ -371,6 +371,9 @@ Return 1 to allow engine to process the key, otherwise, act on it as needed
 int CL_DLLEXPORT HUD_Key_Event( int down, int keynum, const char *pszCurrentBinding )
 {
 //	RecClKeyEvent(down, keynum, pszCurrentBinding);
+	if (down && keynum == K_MOUSE2 && CS16_IsBuyMenuRightClickConsumed())
+		return 0;
+
 	// Some Steam builds deliver mouse buttons through the key callback.
 	if (keynum >= K_MOUSE1 && keynum <= K_MOUSE5)
 	{
@@ -497,6 +500,9 @@ extern void __CmdFunc_InputPlayerSpecial(void);
 
 void IN_Attack2Down(void) 
 {
+	if (CS16_IsBuyMenuRightClickConsumed() && atoi(gEngfuncs.Cmd_Argv(1)) == K_MOUSE2)
+		return;
+
 	KeyDown(&in_attack2);
 
 #ifdef _TFC
@@ -1048,7 +1054,7 @@ void InitInput (void)
 	KB_Init();
 	// Initialize view system
 	V_Init();
-	CS16_InstallMenuEscapeHook();
+	CS16_InstallMenuInputHooks();
 }
 
 /*
@@ -1058,7 +1064,7 @@ ShutdownInput
 */
 void ShutdownInput (void)
 {
-	CS16_RemoveMenuEscapeHook();
+	CS16_RemoveMenuInputHooks();
 	IN_Shutdown();
 	KB_Shutdown();
 }

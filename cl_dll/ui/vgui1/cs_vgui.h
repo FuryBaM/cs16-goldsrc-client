@@ -10,6 +10,17 @@
 
 #define CS16_VGUI_MAX_RESOURCE_CONTROLS 64
 
+enum
+{
+    CS_MENU_BUY = 28,
+    CS_MENU_BUY_PISTOL = 29,
+    CS_MENU_BUY_SHOTGUN = 30,
+    CS_MENU_BUY_RIFLE = 31,
+    CS_MENU_BUY_SMG = 32,
+    CS_MENU_BUY_MACHINEGUN = 33,
+    CS_MENU_BUY_EQUIPMENT = 34
+};
+
 typedef struct cs16_vgui_resource_control_s
 {
     char fieldName[64];

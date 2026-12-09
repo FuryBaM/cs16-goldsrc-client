@@ -1167,9 +1167,11 @@ bool CS16_CloseTopmostMenu( void );
 // from opening GameUI after the first one has already closed the client menu.
 void CS16_MarkMenuEscapeHandled( void );
 bool CS16_ConsumeMenuEscapeHandled( void );
-void CS16_InstallMenuEscapeHook( void );
-void CS16_RemoveMenuEscapeHook( void );
+void CS16_InstallMenuInputHooks( void );
+void CS16_RemoveMenuInputHooks( void );
 bool CS16_ConsumeMenuEscapeHookRequest( void );
+int CS16_ConsumeBuyMenuBackRequest( void );
+bool CS16_IsBuyMenuRightClickConsumed( void );
 
 // Preserve a forced team/class selection flow locally. GoldSrc does not
 // resend it after the class panel has been dismissed.

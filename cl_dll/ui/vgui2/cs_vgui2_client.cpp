@@ -67,13 +67,6 @@ enum
     CS_MENU_TEAM = 2,
     CS_MENU_CLASS_T = 26,
     CS_MENU_CLASS_CT = 27,
-    CS_MENU_BUY = 28,
-    CS_MENU_BUY_PISTOL = 29,
-    CS_MENU_BUY_SHOTGUN = 30,
-    CS_MENU_BUY_RIFLE = 31,
-    CS_MENU_BUY_SMG = 32,
-    CS_MENU_BUY_MACHINEGUN = 33,
-    CS_MENU_BUY_EQUIPMENT = 34,
     CS_MENU_SETTINGS = 1000,
     CS_TEAM_T = 1,
     CS_TEAM_CT = 2,
@@ -999,8 +992,7 @@ public:
 
         // Stock buy submenus do not display Back in their .res, but GoldSrc
         // still accepts slot 9 as the keyboard shortcut to the root buy menu.
-        if (keynum == '9' && m_currentMenu >= CS_MENU_BUY_PISTOL &&
-            m_currentMenu <= CS_MENU_BUY_EQUIPMENT)
+        if (keynum == '9' && IsBuySubmenu())
         {
             ShowMenu(CS_MENU_BUY);
             return true;
