@@ -1372,11 +1372,6 @@ public:
         UpdateCursor(false);
         CS16VGUI_Trace("VGUI1: viewport hide panels complete");
     }
-    void Shutdown()
-    {
-        HideMenu();
-        setVisible(false);
-    }
     void PerformAction(const char* command, int targetMenu)
     {
         if (targetMenu) { ShowMenu(targetMenu); return; }
@@ -1629,11 +1624,9 @@ extern "C" int CS16VGUI_ImplStartup(void* rootPanel, int width, int height)
 }
 extern "C" void CS16VGUI_ImplShutdown(void)
 {
-    // GoldSrc can tear down the VGUI root before HUD_Shutdown. Detaching from
-    // that already-destroying parent calls into an invalid vgui::Panel.
-    CS16VGUI_Trace("VGUI1: viewport shutdown enter");
-    if (g_viewport) g_viewport->Shutdown();
-    CS16VGUI_Trace("VGUI1: viewport shutdown complete");
+    // GoldSrc can shut down the VGUI surface before HUD_Shutdown. Even
+    // hiding an attached panel can call back into that surface.
+    g_viewport = nullptr;
 }
 extern "C" void CS16VGUI_ImplSetTeam(int team) { if (g_viewport) g_viewport->SetTeam(team); }
 extern "C" int CS16VGUI_ImplShowMenu(int menuId) { return g_viewport ? g_viewport->ShowMenu(menuId) : 0; }

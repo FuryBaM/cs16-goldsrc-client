@@ -1083,12 +1083,13 @@ extern "C" void CS16VGUI_Shutdown(void)
 {
 	CS16_StartupTrace("VGUI1: shutdown enter");
 #if defined(_CS16CLIENT_ENABLE_VGUI1)
-    if (g_vguiInitialized)
-        CS16VGUI_ImplShutdown();
+    CS16VGUI_ImplShutdown();
 #endif
     g_vguiInitialized = false;
     g_vguiDisabledForSession = false;
-    CS16VGUI_SetMouseVisible(0);
+    g_menuCursorVisible = false;
+    g_scoreboardCursorVisible = false;
+    g_iVisibleMouse = 0;
 	CS16_StartupTrace("VGUI1: shutdown complete");
 }
 
