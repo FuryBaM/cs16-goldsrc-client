@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#endif
 
 namespace
 {
@@ -49,6 +52,7 @@ void RecordLoad(const char* fileName, int bytes, int entries, bool opened)
     record.opened = opened;
 }
 bool g_commandsRegistered = false;
+cvar_t* g_clientUiLanguage = NULL;
 
 // Resource files only become readable once the engine has mounted the game
 // directory, and the first lookup can happen before that. Give the loader a
@@ -306,30 +310,11 @@ const char* NextQuotedString(const char* cursor, char* output, size_t outputSize
     return cursor;
 }
 
-int LoadResource(const char* baseName, const char* language)
+int ParseResource(const byte* source, int length)
 {
-    if (!baseName || !language || !gEngfuncs.COM_LoadFile ||
-        !gEngfuncs.COM_FreeFile)
-        return 0;
-
-    char fileName[128];
-    snprintf(fileName, sizeof(fileName), "resource/%s_%s.txt", baseName, language);
-
-    int length = 0;
-    byte* source = gEngfuncs.COM_LoadFile(fileName, 5, &length);
-    if (!source)
-    {
-        RecordLoad(fileName, 0, 0, false);
-        return 0;
-    }
-
     char* text = ConvertResourceToUtf8(source, length);
-    gEngfuncs.COM_FreeFile(source);
     if (!text)
-    {
-        RecordLoad(fileName, length, 0, true);
         return 0;
-    }
 
     int inserted = 0;
 
@@ -361,8 +346,51 @@ int LoadResource(const char* baseName, const char* language)
     }
 
     free(text);
+    return inserted;
+}
+
+int LoadResource(const char* baseName, const char* language, const char* extension = "txt")
+{
+    if (!baseName || !language || !gEngfuncs.COM_LoadFile ||
+        !gEngfuncs.COM_FreeFile)
+        return 0;
+
+    char fileName[128];
+    snprintf(fileName, sizeof(fileName), "resource/%s_%s.%s", baseName, language, extension);
+
+    int length = 0;
+    byte* source = gEngfuncs.COM_LoadFile(fileName, 5, &length);
+    if (!source)
+    {
+        RecordLoad(fileName, 0, 0, false);
+        return 0;
+    }
+
+    const int inserted = ParseResource(source, length);
+    gEngfuncs.COM_FreeFile(source);
     RecordLoad(fileName, length, inserted, true);
     return inserted;
+}
+
+void LoadEmbeddedClientEnglish()
+{
+#if defined(_WIN32)
+    HMODULE module = NULL;
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCSTR>(&g_initialized), &module))
+        return;
+
+    const HRSRC resource = FindResource(module, TEXT("CS16_CLIENT_ENGLISH"), RT_RCDATA);
+    if (!resource)
+        return;
+
+    const HGLOBAL handle = ::LoadResource(module, resource);
+    const byte* data = handle ? static_cast<const byte*>(LockResource(handle)) : NULL;
+    const DWORD size = SizeofResource(module, resource);
+    if (data && size > 0)
+        ParseResource(data, static_cast<int>(size));
+#endif
 }
 
 bool IsSafeLanguageName(const char* language)
@@ -773,6 +801,17 @@ void InitializeLocalization()
         loaded += LoadResource("cstrike", language);
     }
 
+    LoadEmbeddedClientEnglish();
+    loaded += LoadResource("cs16_client", "english", "res");
+
+    const char* uiLanguage = g_clientUiLanguage ? g_clientUiLanguage->string : NULL;
+    if (!IsSafeLanguageName(uiLanguage) || !stricmp(uiLanguage, "auto"))
+        uiLanguage = language;
+    if (uiLanguage && (!stricmp(uiLanguage, "ru") || !stricmp(uiLanguage, "ru-ru") || !stricmp(uiLanguage, "ru_ru")))
+        uiLanguage = "russian";
+    if (uiLanguage && stricmp(uiLanguage, "english") && stricmp(uiLanguage, "en"))
+        loaded += LoadResource("cs16_client", uiLanguage, "res");
+
     AddFallbackMessages();
 
     if (loaded > 0)
@@ -877,6 +916,8 @@ void CS16_LocalizeRegisterCommands(void)
         return;
 
     g_commandsRegistered = true;
+    if (gEngfuncs.pfnRegisterVariable)
+        g_clientUiLanguage = CVAR_CREATE("cs_ui_language", "auto", FCVAR_ARCHIVE);
     gEngfuncs.pfnAddCommand("cs_localize_status", LocalizeStatus_f);
     gEngfuncs.pfnAddCommand("cs_localize_reload", LocalizeReload_f);
 }

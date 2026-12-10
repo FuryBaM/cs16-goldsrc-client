@@ -29,9 +29,11 @@ jobs:
         shell: pwsh
         run: .\scripts\verify-client.ps1 -Path .\build\Release\client.dll
 
-      - name: Upload client.dll
+      - name: Upload client and localization resources
         uses: actions/upload-artifact@v4
         with:
           name: cs16-steam-goldsrc-client-win32
-          path: build/Release/client.dll
+          path: |
+            build/Release/client.dll
+            build/Release/resource/cs16_client_*.res
           if-no-files-found: error

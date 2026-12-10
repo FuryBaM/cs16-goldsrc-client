@@ -1,13 +1,19 @@
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include "settings_overlay.h"
 #include "hud/crosshair_profile.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <SDL2/SDL_clipboard.h>
 #include <SDL2/SDL_stdinc.h>
 #include <vgui/ISurface.h>
 
 #include "cs_vgui.h"
+#include "ui/common/cs_localize.h"
 #include "menu_preview.h"
 
 namespace
@@ -27,8 +33,9 @@ struct Box
 
 constexpr Box Panel{24, 22, 592, 436};
 constexpr Box Close{566, 39, 26, 24};
-constexpr Box Tabs[]{{48, 79, 112, 27}, {168, 79, 84, 27}, {260, 79, 84, 27}, {352, 79, 84, 27}};
-constexpr const char* TabNames[]{"Crosshair", "Radar", "HUD", "Menus"};
+constexpr Box Tabs[]{{48, 79, 98, 27}, {152, 79, 100, 27}, {258, 79, 72, 27}, {336, 79, 64, 27}, {406, 79, 76, 27}};
+constexpr const char* TabNames[]{"Crosshair", "#CS16_Setting_Viewmodel", "Radar", "HUD", "Menus"};
+static_assert(sizeof(Tabs) / sizeof(Tabs[0]) == sizeof(TabNames) / sizeof(TabNames[0]), "Tab geometry and names must match");
 constexpr Box StylePrev{145, 120, 23, 23}, StyleNext{303, 120, 23, 23};
 constexpr Box OutlinePrev{145, 296, 23, 23}, OutlineNext{303, 296, 23, 23};
 constexpr Box Dot{48, 341, 75, 26}, Tee{132, 341, 88, 26}, Recoil{229, 341, 97, 26};
@@ -51,6 +58,13 @@ struct CvarChoices
     const char* cvar;
 };
 
+constexpr CvarChoices ViewmodelOptions[]{
+    {{"#CS16_Setting_BobStyle", 154, {"#CS16_Setting_Classic", "#CS16_Setting_Modern"}}, "cl_viewmodel_bob_style"},
+    {{"#CS16_Setting_StrafeLean", 234, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_viewmodel_strafe_lean"}
+};
+constexpr Choices BobChoice{"#CS16_Setting_ViewmodelBob", 122, {"#CS16_Setting_Off", "#CS16_Setting_Minimal", "#CS16_Setting_Normal"}};
+constexpr float BobValues[]{0.0f, 0.002f, 0.01f};
+
 constexpr Choices RadarVisibility{"Show radar (this map)", 122, {"Off", "On"}};
 constexpr CvarChoices RadarOptions[]{
     {{"Radar mode", 156, {"Follow HUD", "Classic", "Overview"}}, "cl_radar_overview"},
@@ -72,6 +86,36 @@ constexpr CvarChoices HudOptions[]{
 constexpr Choices PreviewOption{"3D model previews", 122, {"Off", "On"}};
 constexpr CvarChoices MenuOptions[]{
     {{"Game menus", 211, {"Text", "Graphical"}}, "cs_vgui_enable"}
+};
+
+enum class SliderFmt { Int, Percent, Tenths, InversePercent };
+
+struct CvarSlider
+{
+    const char* label;
+    const char* cvar;
+    Box box;
+    int low, high;
+    float scale;
+    SliderFmt fmt;
+
+    int CurrentStep() const
+    {
+        const float value = CS16VGUI_GetCvarValue(cvar);
+        if (fmt != SliderFmt::InversePercent)
+            return static_cast<int>(std::lround(value / scale));
+        if (!(value > 0.0f))
+            return low - 1;
+        const float percent = std::clamp(scale / value, static_cast<float>(low - 1), static_cast<float>(high + 1));
+        return static_cast<int>(std::lround(percent));
+    }
+};
+
+constexpr CvarSlider ViewmodelSliders[]{
+    // The default cl_bobcycle of 0.8 is shown as 100% frequency.
+    {"#CS16_Setting_BobFrequency", "cl_bobcycle", {303, 185, 285, 22}, 50, 200, 80.0f, SliderFmt::InversePercent},
+    {"#CS16_Setting_StrafeLeanAngle", "cl_viewmodel_strafe_lean_angle", {303, 272, 285, 22}, 0, 70, 0.1f, SliderFmt::Tenths},
+    {"#CS16_Setting_StrafeLeanSpeed", "cl_viewmodel_strafe_lean_speed", {303, 306, 285, 22}, 25, 300, 0.01f, SliderFmt::Percent},
 };
 
 struct RadarSlider
@@ -153,10 +197,18 @@ struct Canvas
 
     void Text(int x, int y, const char* text, const GuiColor& c, bool large = false) const
     {
-        wchar_t buffer[128];
+        if (*text == '#')
+            text = CS16_Localize(text);
+        wchar_t buffer[256];
         int length = 0;
-        while (*text && length < 128)
-            buffer[length++] = static_cast<unsigned char>(*text++);
+#ifdef _WIN32
+        const int converted = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, buffer, 256);
+        if (converted > 0)
+            length = converted - 1;
+        else
+#endif
+            while (*text && length < 256)
+                buffer[length++] = static_cast<unsigned char>(*text++);
         surface->DrawSetTextFont(large ? title : font);
         surface->DrawSetTextColor(c.r, c.g, c.b, c.a);
         surface->DrawSetTextPos(X(x), Y(y));
@@ -179,17 +231,25 @@ struct Canvas
             Button(ChoiceBox(row, index), row.labels[index], index == selected);
     }
 
-    void SliderRow(Box b, int labelX, const char* label, int value, int low, int high) const
+    void SliderRow(Box b, int labelX, const char* label, int value, int low, int high,
+        SliderFmt fmt = SliderFmt::Int, float scale = 1.0f) const
     {
         const int track = SliderTrack(b);
         const int handle = (std::clamp(value, low, high) - low) * track / (high - low);
-        Text(labelX, b.y + 5, label, Ink);
-        Rect({b.x, b.y + 11, track, 2}, Line);
-        Rect({b.x, b.y + 11, handle, 2}, Accent);
-        Rect({b.x + handle - 3, b.y + 7, 7, 10}, Accent);
+        const int textY = b.y + (fmt == SliderFmt::Int ? 5 : (b.h - 13) / 2);
+        const int trackY = b.y + (fmt == SliderFmt::Int ? 11 : b.h / 2);
+        Text(labelX, textY, label, Ink);
+        Rect({b.x, trackY, track, 2}, Line);
+        Rect({b.x, trackY, handle, 2}, Accent);
+        Rect({b.x + handle - 3, trackY - 4, 7, 10}, Accent);
         char display[16];
-        std::snprintf(display, sizeof(display), "%d", value);
-        Text(b.x + track + 10, b.y + 5, display, Ink);
+        if (fmt == SliderFmt::Percent || fmt == SliderFmt::InversePercent)
+            std::snprintf(display, sizeof(display), "%d%%", value);
+        else if (fmt == SliderFmt::Tenths)
+            std::snprintf(display, sizeof(display), "%.1f", value * scale);
+        else
+            std::snprintf(display, sizeof(display), "%d", value);
+        Text(b.x + track + 10, textY, display, Ink);
     }
 };
 
@@ -234,6 +294,49 @@ void SetCrosshairSlider(int index, int x)
     CS16Crosshair_Apply(profile);
 }
 
+int BobSelected()
+{
+    const float bob = CS16VGUI_GetCvarValue("cl_bob");
+    return bob <= 0.0005f ? 0 : (bob <= 0.005f ? 1 : 2);
+}
+
+template <size_t N>
+void DrawCvarSliders(const Canvas& canvas, const CvarSlider (&sliders)[N])
+{
+    for (const auto& slider : sliders)
+    {
+        const int step = std::clamp(slider.CurrentStep(), slider.low, slider.high);
+        canvas.SliderRow(slider.box, 48, slider.label, step, slider.low, slider.high,
+            slider.fmt, slider.scale);
+    }
+}
+
+template <size_t N>
+void SetCvarSlider(const CvarSlider (&sliders)[N], int index, int x)
+{
+    const auto& slider = sliders[index];
+    const int step = SliderValue(slider.box, slider.low, slider.high, x);
+    if (step != slider.CurrentStep())
+    {
+        const float value = slider.fmt == SliderFmt::InversePercent ? slider.scale / step : step * slider.scale;
+        CS16VGUI_SetCvarValue(slider.cvar, value);
+    }
+}
+
+template <size_t N>
+int PressCvarSliders(const CvarSlider (&sliders)[N], int x, int y)
+{
+    for (int index = 0; index < static_cast<int>(N); ++index)
+    {
+        if (sliders[index].box.Has(x, y))
+        {
+            SetCvarSlider(sliders, index, x);
+            return index;
+        }
+    }
+    return -1;
+}
+
 void SetRadarSlider(int index, int x)
 {
     const auto& slider = RadarSliders[index];
@@ -265,6 +368,15 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
     for (int index = 0; index < static_cast<int>(sizeof(Tabs) / sizeof(Tabs[0])); ++index)
         c.Button(Tabs[index], TabNames[index], static_cast<Tab>(index) == m_tab);
 
+    if (m_tab == Tab::Viewmodel)
+    {
+        DrawChoices(c, ViewmodelOptions);
+        c.ChoiceRow(BobChoice, BobSelected());
+        c.Rect({48, 218, 544, 1}, Line);
+        DrawCvarSliders(c, ViewmodelSliders);
+        surface->DrawFlushText();
+        return;
+    }
     if (m_tab == Tab::Radar)
     {
         c.ChoiceRow(RadarVisibility, CS16VGUI_IsRadarEnabled());
@@ -352,6 +464,21 @@ bool CCS16SettingsOverlay::Press(int px, int py, int width, int height)
             m_slider = -1;
             return false;
         }
+    if (m_tab == Tab::Viewmodel)
+    {
+        if (!ApplyChoice(ViewmodelOptions, x, y))
+        {
+            const int choice = ChoiceAt(BobChoice, x, y);
+            if (choice >= 0)
+            {
+                if (choice != BobSelected())
+                    CS16VGUI_SetCvarValue("cl_bob", BobValues[choice]);
+            }
+            else
+                m_slider = PressCvarSliders(ViewmodelSliders, x, y);
+        }
+        return false;
+    }
     if (m_tab == Tab::Radar)
     {
         const int visibility = ChoiceAt(RadarVisibility, x, y);
@@ -426,7 +553,9 @@ void CCS16SettingsOverlay::Drag(int x, int width, bool down)
         m_slider = -1;
     if (m_slider < 0 || width <= 0)
         return;
-    if (m_tab == Tab::Radar)
+    if (m_tab == Tab::Viewmodel)
+        SetCvarSlider(ViewmodelSliders, m_slider, x * 640 / width);
+    else if (m_tab == Tab::Radar)
         SetRadarSlider(m_slider, x * 640 / width);
     else if (m_tab == Tab::Crosshair)
         SetCrosshairSlider(m_slider, x * 640 / width);

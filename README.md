@@ -271,7 +271,13 @@ inspect                      // play the current weapon model's inspect sequence
 cs_test_centertext           // test the centered text HUD layer
 cs_test_centertext #Cant_buy 90  // replay a localized message with arguments
 cs_localize_status Cant_buy  // list loaded resource files, resolve one token
-cs_localize_reload           // re-read resource/*.txt
+cs_localize_reload           // re-read game and client localization resources
+cl_bob 0.01                  // viewmodel bob strength (0 = off, 0.002 = minimal, 0.01 = normal)
+cl_bobcycle 0.8              // bob period (0.8 = 100% frequency, lower is faster)
+cl_viewmodel_bob_style 1     // viewmodel bob style (0 = classic, 1 = modern)
+cl_viewmodel_strafe_lean 0   // independent viewmodel strafe lean (0 = off, 1 = on)
+cl_viewmodel_strafe_lean_angle 3.5 // maximum strafe lean in degrees (0 to 7)
+cl_viewmodel_strafe_lean_speed 1   // strafe lean response speed multiplier (0.25 to 3)
 ```
 
 Bind weapon inspect with `bind "f" "inspect"`. Reloading, firing, or switching
@@ -342,6 +348,17 @@ the pause menu only opens once nothing of the client's is left on screen.
 ### Client settings
 
 Open the in-game settings panel with `cs_settings`. The same binding closes it.
+
+The **Viewmodel** tab controls bob strength and style, running bob frequency,
+and independent strafe lean, including its angle and response speed. The
+frequency slider sets `cl_bobcycle` from 50% to 200% of its default cadence.
+Strafe lean starts off and is available with either bob style or with bob
+turned off.
+
+Install the matching English and Russian `cs16_client_*.res` files in
+`Half-Life/cstrike/resource`. The tab has embedded English defaults. To use a
+custom translation, put a `cs16_client_<language>.res` file there, select it
+with `cs_ui_language <language>`, and run `cs_localize_reload`.
 
 ```cfg
 bind "F9" "cs_settings"

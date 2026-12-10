@@ -307,6 +307,15 @@
     </Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ItemGroup>
+    <ClientLocalization Include="$(MSBuildProjectDirectory)\..\resource\cs16_client_*.res" />
+    <ResourceCompile Include="..\resource\cs16_client_defaults.rc">
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\resource;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemGroup>
+  <Target Name="CopyClientLocalization" AfterTargets="Build">
+    <Copy SourceFiles="@(ClientLocalization)" DestinationFolder="$(OutDir)resource" SkipUnchangedFiles="true" />
+  </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>

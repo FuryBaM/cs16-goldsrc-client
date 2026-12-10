@@ -77,6 +77,10 @@ cvar_t* v_centerspeed;
 cvar_t* cl_bobcycle;
 cvar_t* cl_bob;
 cvar_t* cl_bobup;
+static cvar_t* cl_viewmodel_bob_style;
+static cvar_t* cl_viewmodel_strafe_lean;
+static cvar_t* cl_viewmodel_strafe_lean_angle;
+static cvar_t* cl_viewmodel_strafe_lean_speed;
 cvar_t* cl_waterdist;
 cvar_t* cl_chasedist;
 cvar_t* cl_weaponlag;
@@ -161,6 +165,9 @@ float V_CalcBob(struct ref_params_s* pparams)
 	static float	lasttime;
 	vec3_t	vel;
 
+	if (!cl_bob || cl_bob->value <= 0.0f || !cl_bobcycle || cl_bobcycle->value <= 0.0f)
+		return 0.0f;
+
 
 	if (pparams->onground == -1 ||
 		pparams->time == lasttime)
@@ -195,6 +202,114 @@ float V_CalcBob(struct ref_params_s* pparams)
 	bob = max(bob, -7.0f);
 	return bob;
 
+}
+
+struct RunViewmodelBob
+{
+	float lastTime = 0.0f;
+	float phase = 0.0f;
+	float amplitude = 0.0f;
+};
+
+static RunViewmodelBob runViewmodelBob;
+
+static Vector V_CalcRunViewmodelBob(const ref_params_t* params)
+{
+	if (!cl_bob || !(cl_bob->value > 0.0f) || !cl_bobcycle || !(cl_bobcycle->value > 0.0f) ||
+		(gHUD.m_iFOV > 0 && gHUD.m_iFOV <= 40))
+	{
+		runViewmodelBob = {};
+		return Vector(0, 0, 0);
+	}
+
+	const float elapsed = params->time - runViewmodelBob.lastTime;
+	runViewmodelBob.lastTime = params->time;
+	if (elapsed < 0.0f || elapsed > 0.25f)
+	{
+		runViewmodelBob.phase = 0.0f;
+		runViewmodelBob.amplitude = 0.0f;
+		return Vector(0, 0, 0);
+	}
+
+	constexpr float walkSpeed = 120.0f;
+	constexpr float fullBobSpeed = 240.0f;
+	constexpr float fadeTime = 0.085f;
+	constexpr float pi = float(M_PI);
+	const float scale = min(cl_bob->value / 0.01f, 2.0f);
+
+	float targetAmplitude = 0.0f;
+	if (params->onground > 0 && params->waterlevel < 2 && !gEngfuncs.IsNoClipping())
+	{
+		const float speed = hypotf(params->simvel[0], params->simvel[1]);
+		const float strength = min(max((speed - walkSpeed) / (fullBobSpeed - walkSpeed), 0.0f), 1.0f);
+		targetAmplitude = scale * strength * strength * (3.0f - 2.0f * strength);
+		if (strength > 0.0f)
+		{
+			// One stride spans two steps. The default cycle gives 96 units per step.
+			const float strideLength = 240.0f * max(cl_bobcycle->value, 0.1f);
+			runViewmodelBob.phase = fmodf(runViewmodelBob.phase + elapsed * min(speed, fullBobSpeed) / strideLength, 1.0f);
+		}
+	}
+
+	// Hold the step phase once movement stops, so the current offset settles back to zero.
+	const float blend = 1.0f - expf(-elapsed / fadeTime);
+	runViewmodelBob.amplitude += (targetAmplitude - runViewmodelBob.amplitude) * blend;
+	if (targetAmplitude == 0.0f && runViewmodelBob.amplitude < 0.001f)
+		runViewmodelBob.amplitude = 0.0f;
+
+	const float step = fmodf(2.0f * runViewmodelBob.phase, 1.0f);
+	const float up = min(max(cl_bobup->value, 0.05f), 0.95f);
+	const float angle = step < up ? pi * step / up : pi + pi * (step - up) / (1.0f - up);
+	const float forward = -0.42f * (1.0f + 0.22f * cosf(angle));
+	const float side = 0.74f * sinf(2.0f * pi * runViewmodelBob.phase);
+	const float vertical = -(1.52f * sinf(angle) + 0.30f * sinf(2.0f * angle));
+	return Vector(forward, side, vertical) * runViewmodelBob.amplitude;
+}
+
+struct ViewmodelStrafeLean
+{
+	float lastTime = 0.0f;
+	float roll = 0.0f;
+};
+
+static ViewmodelStrafeLean viewmodelStrafeLean;
+
+static float V_CalcViewmodelStrafeLean(const ref_params_t* params)
+{
+	if (!cl_viewmodel_strafe_lean || cl_viewmodel_strafe_lean->value <= 0.0f ||
+		!cl_viewmodel_strafe_lean_angle || !cl_viewmodel_strafe_lean_speed ||
+		(gHUD.m_iFOV > 0 && gHUD.m_iFOV <= 40))
+	{
+		viewmodelStrafeLean = {};
+		return 0.0f;
+	}
+
+	const float elapsed = params->time - viewmodelStrafeLean.lastTime;
+	viewmodelStrafeLean.lastTime = params->time;
+	if (elapsed < 0.0f || elapsed > 0.25f)
+	{
+		viewmodelStrafeLean.roll = 0.0f;
+		return 0.0f;
+	}
+
+	float targetRoll = 0.0f;
+	if (params->onground > 0 && params->waterlevel < 2 && !gEngfuncs.IsNoClipping())
+	{
+		constexpr float leanDeadZone = 8.0f;
+		constexpr float fullLeanSpeed = 200.0f;
+		const float maxLeanAngle = min(max(cl_viewmodel_strafe_lean_angle->value, 0.0f), 7.0f);
+		const float sideSpeed = params->simvel[0] * params->right[0] + params->simvel[1] * params->right[1];
+		const float lean = min(max((fabsf(sideSpeed) - leanDeadZone) / (fullLeanSpeed - leanDeadZone), 0.0f), 1.0f);
+		targetRoll = copysignf(maxLeanAngle * lean, sideSpeed);
+	}
+
+	constexpr float fadeTime = 0.085f;
+	const float responseSpeed = min(max(cl_viewmodel_strafe_lean_speed->value, 0.25f), 3.0f);
+	const float blend = 1.0f - expf(-elapsed * responseSpeed / fadeTime);
+	viewmodelStrafeLean.roll += (targetRoll - viewmodelStrafeLean.roll) * blend;
+	if (targetRoll == 0.0f && fabsf(viewmodelStrafeLean.roll) < 0.001f)
+		viewmodelStrafeLean.roll = 0.0f;
+	return viewmodelStrafeLean.roll;
 }
 
 /*
@@ -614,6 +729,7 @@ void V_CalcQuakeGuns()
 }
 
 
+
 //==========================
 // V_CalcViewModelLag
 //==========================
@@ -677,12 +793,12 @@ V_CalcRefdef
 
 ==================
 */
-void V_CalcNormalRefdef(struct ref_params_s* pparams)
+void V_CalcNormalRefdef(struct ref_params_s* pparams, bool localView)
 {
 	cl_entity_t* ent, * view;
 	int				i;
 	vec3_t			angles;
-	float			bob, waterOffset;
+	float			waterOffset;
 	static viewinterp_t		ViewInterp;
 
 	static float oldz = 0;
@@ -704,13 +820,15 @@ void V_CalcNormalRefdef(struct ref_params_s* pparams)
 	// view is the weapon model (only visible from inside body)
 	view = gEngfuncs.GetViewModel();
 
-	// transform the view offset by the model's matrix to get the offset from
-	// model origin for the view
-	bob = V_CalcBob(pparams);
+	const bool modernBob = localView && cl_viewmodel_bob_style && cl_viewmodel_bob_style->value > 0.0f;
+	const float classicBob = modernBob ? 0.0f : V_CalcBob(pparams);
+	if (!modernBob)
+		runViewmodelBob = {};
 
 	// refresh position
 	VectorCopy(pparams->simorg, pparams->vieworg);
-	pparams->vieworg[2] += (bob);
+	if (!localView)
+		pparams->vieworg[2] += classicBob;
 	VectorAdd(pparams->vieworg, pparams->viewheight, pparams->vieworg);
 
 	if (pparams->health <= 0)
@@ -809,6 +927,8 @@ void V_CalcNormalRefdef(struct ref_params_s* pparams)
 	}
 
 	AngleVectors(angles, pparams->forward, pparams->right, pparams->up);
+	const Vector weaponBob = modernBob ? V_CalcRunViewmodelBob(pparams)
+		: Vector(classicBob * 0.4f, 0.0f, 0.0f);
 
 	// don't allow cheats in multiplayer
 	if (pparams->maxclients <= 1)
@@ -862,14 +982,17 @@ void V_CalcNormalRefdef(struct ref_params_s* pparams)
 
 	for (i = 0; i < 3; i++)
 	{
-		view->origin[i] += bob * 0.4 * pparams->forward[i];
+		view->origin[i] += weaponBob.x * pparams->forward[i] + weaponBob.y * pparams->right[i] + weaponBob.z * pparams->up[i];
 	}
-	view->origin[2] += bob;
+	if (!localView)
+		view->origin[2] += classicBob;
 
-	// throw in a little tilt.
-	view->angles[YAW] -= bob * 0.5;
-	view->angles[ROLL] -= bob * 1;
-	view->angles[PITCH] -= bob * 0.3;
+	// Apply the strafe lean and legacy tilt to the weapon model.
+	view->angles[YAW] -= classicBob * 0.5;
+	view->angles[ROLL] -= classicBob;
+	view->angles[PITCH] -= classicBob * 0.3;
+	if (localView)
+		view->angles[ROLL] += V_CalcViewmodelStrafeLean(pparams);
 
 	// pushing the view origin down off of the same X/Z plane as the ent's origin will give the
 	// gun a very nice 'shifting' effect when the player looks up/down. If there is a problem
@@ -1683,7 +1806,7 @@ void V_CalcSpectatorRefdef(struct ref_params_s* pparams)
 			break;
 
 		case OBS_IN_EYE:
-			V_CalcNormalRefdef(pparams);
+			V_CalcNormalRefdef(pparams, false);
 			break;
 
 		case OBS_MAP_FREE:
@@ -1722,7 +1845,7 @@ void V_CalcSpectatorRefdef(struct ref_params_s* pparams)
 			break;
 
 		case INSET_IN_EYE:
-			V_CalcNormalRefdef(pparams);
+			V_CalcNormalRefdef(pparams, false);
 			break;
 
 		case INSET_MAP_FREE:
@@ -1841,6 +1964,16 @@ void CL_DLLEXPORT V_CalcRefdef(struct ref_params_s* pparams)
 	if (traceThisCall)
 		CS16_StartupTrace("V_CalcRefdef: enter");
 
+	const bool thirdPerson = CL_IsThirdPerson() != 0;
+	const bool localView = !pparams->intermission && !g_iUser1 && !thirdPerson &&
+		!pparams->spectator && pparams->health > 0 &&
+		pparams->viewentity == pparams->playernum + 1;
+	if (!localView)
+	{
+		runViewmodelBob = {};
+		viewmodelStrafeLean = {};
+	}
+
 	// intermission / finale rendering
 	if (pparams->intermission)
 	{
@@ -1850,13 +1983,13 @@ void CL_DLLEXPORT V_CalcRefdef(struct ref_params_s* pparams)
 	{
 		V_CalcSpectatorRefdef(pparams);
 	}
-	else if (CL_IsThirdPerson())
+	else if (thirdPerson)
 	{
 		V_CalcThirdPersonRefdef(pparams);
 	}
 	else
 	{
-		V_CalcNormalRefdef(pparams);
+		V_CalcNormalRefdef(pparams, localView);
 	}
 	s_last = *pparams;
 
@@ -1883,9 +2016,15 @@ void V_Init(void)
 	v_centermove = gEngfuncs.pfnRegisterVariable("v_centermove", "0.15", 0);
 	v_centerspeed = gEngfuncs.pfnRegisterVariable("v_centerspeed", "500", 0);
 
-	cl_bobcycle = gEngfuncs.pfnRegisterVariable("cl_bobcycle", "0.8", 0);// best default for my experimental gun wag (sjb)
+	cl_bobcycle = gEngfuncs.pfnRegisterVariable("cl_bobcycle", "0.8", FCVAR_ARCHIVE);
+	if (cl_bobcycle)
+		cl_bobcycle->flags |= FCVAR_ARCHIVE;
 	cl_bob = gEngfuncs.pfnRegisterVariable("cl_bob", "0.01", FCVAR_ARCHIVE);// best default for my experimental gun wag (sjb)
 	cl_bobup = gEngfuncs.pfnRegisterVariable("cl_bobup", "0.5", 0);
+	cl_viewmodel_bob_style = gEngfuncs.pfnRegisterVariable("cl_viewmodel_bob_style", "1", FCVAR_ARCHIVE);
+	cl_viewmodel_strafe_lean = gEngfuncs.pfnRegisterVariable("cl_viewmodel_strafe_lean", "0", FCVAR_ARCHIVE);
+	cl_viewmodel_strafe_lean_angle = gEngfuncs.pfnRegisterVariable("cl_viewmodel_strafe_lean_angle", "3.5", FCVAR_ARCHIVE);
+	cl_viewmodel_strafe_lean_speed = gEngfuncs.pfnRegisterVariable("cl_viewmodel_strafe_lean_speed", "1", FCVAR_ARCHIVE);
 	cl_waterdist = gEngfuncs.pfnRegisterVariable("cl_waterdist", "4", 0);
 	cl_chasedist = gEngfuncs.pfnRegisterVariable("cl_chasedist", "112", 0);
 
