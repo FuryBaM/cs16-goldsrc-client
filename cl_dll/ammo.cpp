@@ -33,6 +33,7 @@
 #include "triangleapi.h"
 #include "weapontype.h"
 #include "hud/crosshair_profile.h"
+#include "ui/common/hud_style.h"
 
 #ifndef M_PI
 #define M_PI		3.14159265358979323846	// matches value in gcc v2 math.h
@@ -1119,6 +1120,8 @@ int CHudAmmo::Draw(float flTime)
 
 	// Draw ammo pickup history
 	gHR.DrawAmmoHistory(flTime);
+
+	DrawInventoryList();
 
 	if (!m_pWeapon)
 		return 0;
@@ -2226,6 +2229,204 @@ int CHudAmmo::DrawWList(float flTime)
 
 	return 1;
 
+}
+
+static const char* ShortWeaponLabel(const WEAPON* p)
+{
+	if (!p)
+		return "";
+	switch (p->iId)
+	{
+	case WEAPON_AK47: return "AK-47";
+	case WEAPON_M4A1: return "M4A1";
+	case WEAPON_AWP: return "AWP";
+	case WEAPON_AUG: return "AUG";
+	case WEAPON_FAMAS: return "FAMAS";
+	case WEAPON_GALIL: return "Galil";
+	case WEAPON_SG552: return "SG552";
+	case WEAPON_SCOUT: return "Scout";
+	case WEAPON_G3SG1: return "G3SG1";
+	case WEAPON_SG550: return "SG550";
+	case WEAPON_MP5N: return "MP5";
+	case WEAPON_P90: return "P90";
+	case WEAPON_UMP45: return "UMP-45";
+	case WEAPON_MAC10: return "MAC-10";
+	case WEAPON_TMP: return "TMP";
+	case WEAPON_M3: return "M3";
+	case WEAPON_XM1014: return "XM1014";
+	case WEAPON_M249: return "M249";
+	case WEAPON_DEAGLE: return "Deagle";
+	case WEAPON_USP: return "USP";
+	case WEAPON_GLOCK18:
+	case WEAPON_GLOCK: return "Glock";
+	case WEAPON_P228: return "P228";
+	case WEAPON_FIVESEVEN: return "Five-SeveN";
+	case WEAPON_ELITE: return "Elites";
+	case WEAPON_SHIELDGUN: return "Shield";
+	case WEAPON_KNIFE: return "Knife";
+	case WEAPON_HEGRENADE: return "HE";
+	case WEAPON_FLASHBANG: return "FB";
+	case WEAPON_SMOKEGRENADE: return "SG";
+	case WEAPON_C4: return "C4";
+	default:
+		if (strncmp(p->szName, "weapon_", 7) == 0 && p->szName[7])
+			return p->szName + 7;
+		return p->szName;
+	}
+}
+
+void CHudAmmo::DrawInventoryList()
+{
+	if (!CS16_HudStyleModern(CS16_HUD_INVENTORY) || gHUD.m_fPlayerDead || g_iUser1 ||
+		gHUD.m_Scoreboard.ShouldDrawScoreboard())
+		return;
+
+	struct SlotBucket
+	{
+		WEAPON* items[MAX_WEAPON_POSITIONS]{};
+		int count = 0;
+	} slots[5];
+
+	for (int slot = 0; slot < 5; ++slot)
+	{
+		for (int pos = 0; pos < MAX_WEAPON_POSITIONS; ++pos)
+		{
+			WEAPON* p = gWR.GetWeaponSlot(slot, pos);
+			if (!p || !p->iId || !gWR.HasAmmo(p))
+				continue;
+			if (slot == 3 && (p->iAmmoType < 0 || gWR.CountAmmo(p->iAmmoType) <= 0))
+				continue;
+			slots[slot].items[slots[slot].count++] = p;
+		}
+	}
+
+	const int textH = max(12, DrawUtils::HudTextTall());
+	const int rowH = max(16, textH + 4);
+	const int gap = 3;
+	const int rightX = ScreenWidth - 10;
+	const int minTop = ScreenHeight / 3;
+	int y = MONEY_YPOS - static_cast<int>(gHUD.m_iFontHeight * 2.2f);
+
+	for (int slot = 4; slot >= 0; --slot)
+	{
+		if (slots[slot].count <= 0)
+			continue;
+
+		if (slot == 3)
+		{
+			const int top = y - rowH;
+			if (top < minTop)
+				return;
+
+			struct GrenadeBadge
+			{
+				char text[16]{};
+				int width = 0;
+				int r = 200, g = 200, b = 200;
+				bool active = false;
+			} badges[MAX_WEAPON_POSITIONS];
+
+			bool anyActive = false;
+			int badgesW = 0;
+			for (int idx = 0; idx < slots[3].count; ++idx)
+			{
+				WEAPON* p = slots[3].items[idx];
+				const int ammo = gWR.CountAmmo(p->iAmmoType);
+				const char* code = ShortWeaponLabel(p);
+				if (ammo > 1)
+					snprintf(badges[idx].text, sizeof(badges[idx].text), "%s x%d", code, ammo);
+				else
+					snprintf(badges[idx].text, sizeof(badges[idx].text), "%s", code);
+				badges[idx].width = max(18, DrawUtils::HudStringLen(badges[idx].text) + 8);
+				badges[idx].active = (p == m_pWeapon);
+				if (badges[idx].active)
+					anyActive = true;
+
+				if (p->iId == WEAPON_HEGRENADE)
+				{
+					badges[idx].r = 255; badges[idx].g = 135; badges[idx].b = 80;
+				}
+				else if (p->iId == WEAPON_FLASHBANG)
+				{
+					badges[idx].r = 185; badges[idx].g = 230; badges[idx].b = 255;
+				}
+				else if (p->iId == WEAPON_SMOKEGRENADE)
+				{
+					badges[idx].r = 175; badges[idx].g = 225; badges[idx].b = 185;
+				}
+				badgesW += badges[idx].width + (idx > 0 ? 4 : 0);
+			}
+
+			const char* const slotLabel = "4";
+			const int slotW = DrawUtils::HudStringLen(slotLabel);
+			const int pillW = max(96, badgesW + slotW + 24);
+			const int pillX = rightX - pillW;
+
+			FillRGBABlend(pillX, top, pillW, rowH, 10, 12, 14, anyActive ? 185 : 140);
+			if (anyActive)
+				FillRGBABlend(rightX - 3, top, 3, rowH, 255, 175, 45, 240);
+			else
+				FillRGBABlend(rightX - 3, top, 3, rowH, 160, 165, 170, 110);
+
+			const int textY = top + (rowH - textH) / 2;
+			DrawUtils::DrawHudString(rightX - 8 - slotW, textY, rightX - 6, slotLabel,
+				anyActive ? 255 : 145, anyActive ? 190 : 150, anyActive ? 95 : 155);
+
+			int bx = pillX + 8;
+			for (int idx = 0; idx < slots[3].count; ++idx)
+			{
+				const GrenadeBadge& b = badges[idx];
+				if (b.active)
+					FillRGBABlend(bx, top + 2, b.width, rowH - 4, 255, 175, 45, 55);
+				const int labelW = DrawUtils::HudStringLen(b.text);
+				const int tx = bx + (b.width - labelW) / 2;
+				DrawUtils::DrawHudString(tx, textY, bx + b.width, b.text,
+					b.active ? b.r : (b.r * 3 / 4),
+					b.active ? b.g : (b.g * 3 / 4),
+					b.active ? b.b : (b.b * 3 / 4));
+				bx += b.width + 4;
+			}
+
+			y -= rowH + gap;
+			continue;
+		}
+
+		for (int idx = slots[slot].count - 1; idx >= 0; --idx)
+		{
+			const int top = y - rowH;
+			if (top < minTop)
+				return;
+
+			WEAPON* p = slots[slot].items[idx];
+			const bool active = (p == m_pWeapon);
+			const bool isC4 = (p->iId == WEAPON_C4);
+			const char* label = ShortWeaponLabel(p);
+			char slotLabel[2] = { static_cast<char>('1' + slot), '\0' };
+
+			const int labelW = DrawUtils::HudStringLen(label);
+			const int slotW = DrawUtils::HudStringLen(slotLabel);
+			const int pillW = max(96, labelW + slotW + 26);
+			const int pillX = rightX - pillW;
+
+			FillRGBABlend(pillX, top, pillW, rowH, 10, 12, 14, active ? 190 : 140);
+			if (active)
+				FillRGBABlend(rightX - 3, top, 3, rowH, 255, 175, 45, 240);
+			else if (isC4)
+				FillRGBABlend(rightX - 3, top, 3, rowH, 255, 80, 55, 220);
+			else
+				FillRGBABlend(rightX - 3, top, 3, rowH, 160, 165, 170, 110);
+
+			const int textY = top + (rowH - textH) / 2;
+			const int tr = active ? 255 : (isC4 ? 255 : 185);
+			const int tg = active ? 235 : (isC4 ? 130 : 190);
+			const int tb = active ? 185 : (isC4 ? 105 : 195);
+			DrawUtils::DrawHudString(pillX + 8, textY, rightX - 12 - slotW, label, tr, tg, tb);
+			DrawUtils::DrawHudString(rightX - 8 - slotW, textY, rightX - 6, slotLabel,
+				active ? 255 : 145, active ? 190 : 150, active ? 95 : 155);
+
+			y -= rowH + gap;
+		}
+	}
 }
 
 

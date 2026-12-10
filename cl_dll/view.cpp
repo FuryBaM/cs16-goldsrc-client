@@ -81,6 +81,9 @@ static cvar_t* cl_viewmodel_bob_style;
 static cvar_t* cl_viewmodel_strafe_lean;
 static cvar_t* cl_viewmodel_strafe_lean_angle;
 static cvar_t* cl_viewmodel_strafe_lean_speed;
+cvar_t* viewmodel_offset_x;
+cvar_t* viewmodel_offset_y;
+cvar_t* viewmodel_offset_z;
 cvar_t* cl_waterdist;
 cvar_t* cl_chasedist;
 cvar_t* cl_weaponlag;
@@ -728,6 +731,28 @@ void V_CalcQuakeGuns()
 #endif
 }
 
+static inline float ClampViewOffset(float value, float low, float high)
+{
+	return value < low ? low : (value > high ? high : value);
+}
+
+static void V_ApplyViewModelOffset(cl_entity_t* view)
+{
+	if (!view)
+		return;
+
+	const float ox = viewmodel_offset_x ? ClampViewOffset(viewmodel_offset_x->value, -2.5f, 2.5f) : 0.0f;
+	const float oy = viewmodel_offset_y ? ClampViewOffset(viewmodel_offset_y->value, -2.0f, 2.0f) : 0.0f;
+	const float oz = viewmodel_offset_z ? ClampViewOffset(viewmodel_offset_z->value, -2.0f, 2.0f) : 0.0f;
+	if (ox == 0.0f && oy == 0.0f && oz == 0.0f)
+		return;
+
+	vec3_t forward, right, up;
+	AngleVectors(view->angles, forward, right, up);
+	const float handSign = (gHUD.cl_righthand && gHUD.cl_righthand->value <= 0.0f) ? -1.0f : 1.0f;
+	for (int i = 0; i < 3; ++i)
+		view->origin[i] += right[i] * (ox * handSign) + forward[i] * oy + up[i] * oz;
+}
 
 
 //==========================
@@ -1071,6 +1096,7 @@ void V_CalcNormalRefdef(struct ref_params_s* pparams, bool localView)
 	}
 
 	V_CalcQuakeGuns();
+	V_ApplyViewModelOffset(view);
 	V_CalcViewModelLag(pparams, view->origin, view->angles);
 
 	// Smooth out whole view in multiplayer when on trains, lifts
@@ -2030,4 +2056,7 @@ void V_Init(void)
 
 	cl_quakeguns = gEngfuncs.pfnRegisterVariable("cl_quakeguns", "0", FCVAR_ARCHIVE);
 	cl_weaponlag = gEngfuncs.pfnRegisterVariable("cl_weaponlag", "0", FCVAR_ARCHIVE);
+	viewmodel_offset_x = gEngfuncs.pfnRegisterVariable("viewmodel_offset_x", "0", FCVAR_ARCHIVE);
+	viewmodel_offset_y = gEngfuncs.pfnRegisterVariable("viewmodel_offset_y", "0", FCVAR_ARCHIVE);
+	viewmodel_offset_z = gEngfuncs.pfnRegisterVariable("viewmodel_offset_z", "0", FCVAR_ARCHIVE);
 }

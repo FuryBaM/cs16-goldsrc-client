@@ -25,6 +25,7 @@ FeatureCvar g_features[CS16_HUD_FEATURE_COUNT] =
 	{ "cl_scoreboard_avatars",   "scoreboard Steam avatars",    NULL },
 	{ "cl_killfeed_modern",      "kill feed panels and fading", NULL },
 	{ "cl_voice_modern",         "speaker list panels",         NULL },
+	{ "cl_hud_inventory",        "weapon and grenade inventory list", NULL },
 };
 
 cvar_t *g_pMaster = NULL;

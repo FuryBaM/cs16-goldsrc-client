@@ -24,6 +24,9 @@ public:
     void UserCmd_ShowRadar();
     void UserCmd_HideRadar();
 
+    bool GetOverviewBounds(int& left, int& top, int& wide, int& tall) const;
+    int GetBottomY() const;
+
     CClientSprite m_hRadar;
     CClientSprite m_hRadarOpaque;
 
@@ -31,9 +34,13 @@ private:
     cvar_t* cl_radartype;
     cvar_t* cl_radar_alpha;
     cvar_t* cl_radar_show_location;
+    cvar_t* cl_radar_teammate_colors;
+    cvar_t* cl_radar_overview_size;
+    cvar_t* cl_radar_overview_zoom;
 
-    void DrawPlayerLocation(int y);
+    void DrawPlayerLocation(int centerX, int y);
     bool DrawOverviewRadar(float flTime, int teamNumber, int& rightEdge);
+    bool WorldToOverviewUV(const Vector& world, float& texU, float& texV) const;
     bool OverviewToPanel(const Vector& world, int x, int y, int wide,
         int tall, int& screenX, int& screenY) const;
     void DrawTopRoster(int radarRightEdge);

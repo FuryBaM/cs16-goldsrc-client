@@ -16,6 +16,7 @@ enum CS16HudFeature
 	CS16_HUD_SCOREBOARD,      // Steam avatars in the scoreboard
 	CS16_HUD_KILLFEED,        // panelled, fading kill feed
 	CS16_HUD_VOICE,           // panelled speaker list with Steam avatars
+	CS16_HUD_INVENTORY,       // persistent weapon and grenade list
 	CS16_HUD_FEATURE_COUNT
 };
 

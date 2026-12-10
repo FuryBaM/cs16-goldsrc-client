@@ -173,6 +173,7 @@ public:
 	void DrawCrosshairPadding( int _pad, int _x0, int _y0, int _x1, int _y1 );
 
 	int DrawWList(float flTime);
+	void DrawInventoryList();
 	CHudMsgFunc(CurWeapon);
 	CHudMsgFunc(WeaponList);
 	CHudMsgFunc(AmmoX);

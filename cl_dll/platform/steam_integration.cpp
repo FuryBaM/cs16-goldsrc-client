@@ -265,8 +265,6 @@ void CS16Steam_QueueAvatar(int playerIndex, unsigned long long steamId,
                 avatar.tall = static_cast<int>(tall);
                 avatar.image = image;
                 avatar.valid = true;
-                CS16VGUI2_SetHudAvatar(playerIndex, steamId, avatar.rgba,
-                    avatar.wide, avatar.tall);
             }
             else
             {
@@ -276,7 +274,11 @@ void CS16Steam_QueueAvatar(int playerIndex, unsigned long long steamId,
     }
 
     if (avatar.valid)
+    {
+        CS16VGUI2_SetHudAvatar(playerIndex, steamId, avatar.image, avatar.rgba,
+            avatar.wide, avatar.tall);
         CS16VGUI2_DrawHudAvatar(playerIndex, x, y, size, alpha);
+    }
 }
 
 void CS16Steam_Frame(double time)

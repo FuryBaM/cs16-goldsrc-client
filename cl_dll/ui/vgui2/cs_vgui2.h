@@ -35,10 +35,13 @@ int CS16VGUI2_QueueScoreboardCharacter(int x, int y, int ch, int r, int g, int b
 int CS16VGUI2_QueueScoreboardRect(int x, int y, int wide, int tall,
     int r, int g, int b, int a);
 void CS16VGUI2_SetHudAvatar(int playerIndex, unsigned long long steamId,
-    const unsigned char* rgba, int wide, int tall);
+    int image, const unsigned char* rgba, int wide, int tall);
 void CS16VGUI2_DrawHudAvatar(int playerIndex, int x, int y, int size, int alpha);
 int CS16VGUI2_DrawHudOverview(const char* filename, int rotateClockwise,
     int x, int y, int wide, int tall, int alpha);
+int CS16VGUI2_DrawHudOverviewRegion(const char* filename, int rotateClockwise,
+    int x, int y, int wide, int tall, int alpha,
+    float u0, float v0, float u1, float v1);
 void CS16VGUI2_DrawHudRect(int x, int y, int wide, int tall,
     int r, int g, int b, int a);
 void CS16VGUI2_DrawHudOverlayRect(int x, int y, int wide, int tall,

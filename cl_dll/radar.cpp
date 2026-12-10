@@ -112,6 +112,9 @@ int CHudRadar::Init()
 	cl_radar_alpha = CVAR_CREATE( "cl_radar_alpha", "180", FCVAR_ARCHIVE );
 	cl_radar_scale = CVAR_CREATE( "cl_radar_scale", "32", FCVAR_ARCHIVE );
 	cl_radar_show_location = CVAR_CREATE( "cl_radar_show_location", "1", FCVAR_ARCHIVE );
+	cl_radar_teammate_colors = CVAR_CREATE( "cl_radar_teammate_colors", "1", FCVAR_ARCHIVE );
+	cl_radar_overview_size = CVAR_CREATE( "cl_radar_overview_size", "100", FCVAR_ARCHIVE );
+	cl_radar_overview_zoom = CVAR_CREATE( "cl_radar_overview_zoom", "1.0", FCVAR_ARCHIVE );
 
 	// cl_radar_overview, cl_radar_style and cl_team_roster belong to the
 	// vanilla/modern switch and are registered by CS16_HudStyleInit().
@@ -402,13 +405,28 @@ int CHudRadar::Draw(float flTime)
 	}
 
 	if( cl_radar_show_location->value > 0.0f )
-		DrawPlayerLocation( ( m_hRadarOpaque.rect.Height() ) + 10 );
+		DrawPlayerLocation( ( m_hRadarOpaque.rect.Width() ) / 2, ( m_hRadarOpaque.rect.Height() ) + 10 );
 
 	return 0;
 }
 
-bool CHudRadar::OverviewToPanel(const Vector& world, int x, int y,
-	int wide, int tall, int& screenX, int& screenY) const
+static void GetTeammateColor( int playerIndex, int& r, int& g, int& b )
+{
+	static const int palette[5][3] =
+	{
+		{ 245, 215, 70 },
+		{ 185, 115, 245 },
+		{ 75, 215, 115 },
+		{ 95, 175, 255 },
+		{ 245, 145, 65 }
+	};
+	const int slot = playerIndex >= 1 ? ( ( playerIndex - 1 ) % 5 ) : 0;
+	r = palette[slot][0];
+	g = palette[slot][1];
+	b = palette[slot][2];
+}
+
+bool CHudRadar::WorldToOverviewUV(const Vector& world, float& texU, float& texV) const
 {
 	const overviewInfo_t& overview = gHUD.m_Spectator.m_OverviewData;
 	if( overview.layers <= 0 || overview.zoom <= 0.0f )
@@ -431,30 +449,84 @@ bool CHudRadar::OverviewToPanel(const Vector& world, int x, int y,
 		v = ((overview.origin[1] + worldTall * 0.5f) - world.y) / worldTall;
 	}
 
-	if( u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f )
+	texU = overview.rotated ? u : (0.125f + u * 0.75f);
+	texV = overview.rotated ? (0.125f + v * 0.75f) : v;
+	return u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
+}
+
+bool CHudRadar::OverviewToPanel(const Vector& world, int x, int y,
+	int wide, int tall, int& screenX, int& screenY) const
+{
+	float texU = 0.0f, texV = 0.0f;
+	if( !WorldToOverviewUV(world, texU, texV) )
 		return false;
-	const int mapX = overview.rotated ? x : x + wide / 8;
-	const int mapY = overview.rotated ? y + tall / 8 : y;
-	const int mapWide = overview.rotated ? wide : wide * 3 / 4;
-	const int mapTall = overview.rotated ? tall * 3 / 4 : tall;
-	screenX = mapX + (int)(u * (mapWide - 1));
-	screenY = mapY + (int)(v * (mapTall - 1));
+	screenX = x + (int)(texU * (wide - 1));
+	screenY = y + (int)(texV * (tall - 1));
 	return true;
 }
 
-bool CHudRadar::DrawOverviewRadar(float flTime, int teamNumber, int& rightEdge)
+bool CHudRadar::GetOverviewBounds(int& left, int& top, int& wide, int& tall) const
 {
 	const overviewInfo_t& overview = gHUD.m_Spectator.m_OverviewData;
 	if( overview.layers <= 0 || !overview.layersImages[0][0] )
 		return false;
 
-	const int wide = min(240, max(180, ScreenWidth / 8));
-	const int tall = wide;
-	const int left = 8;
-	const int top = max(22, gHUD.GetCharHeight() + 8);
-	if( !CS16VGUI2_DrawHudOverview(overview.layersImages[0],
+	float sizePct = cl_radar_overview_size ? cl_radar_overview_size->value : 100.0f;
+	sizePct = sizePct < 70.0f ? 70.0f : (sizePct > 160.0f ? 160.0f : sizePct);
+	const int baseWide = min(240, max(180, ScreenWidth / 8));
+	const int maxAllowed = max(120, min(ScreenWidth / 2 - 60, ScreenHeight - 80));
+	wide = max(120, min(maxAllowed, (int)(baseWide * sizePct / 100.0f + 0.5f)));
+	tall = wide;
+	left = 8;
+	top = max(22, gHUD.GetCharHeight() + 8);
+	return true;
+}
+
+int CHudRadar::GetBottomY() const
+{
+	if( (m_iFlags & HUD_DRAW) == 0 ||
+		(gHUD.m_iHideHUDDisplay & HIDEHUD_HEALTH) != 0 ||
+		(gEngfuncs.IsSpectateOnly && gEngfuncs.IsSpectateOnly()) ||
+		!(gHUD.m_iWeaponBits & (1 << WEAPON_SUIT)) ||
+		gHUD.m_fPlayerDead )
+		return 0;
+
+	if( CS16_HudStyleModern( CS16_HUD_RADAR ) )
+	{
+		int left = 0, top = 0, wide = 0, tall = 0;
+		if( GetOverviewBounds(left, top, wide, tall) )
+			return top + tall;
+	}
+
+	const int vanillaHeight = m_hRadarOpaque.rect.bottom - m_hRadarOpaque.rect.top;
+	return vanillaHeight > 0 ? vanillaHeight : 128;
+}
+
+bool CHudRadar::DrawOverviewRadar(float flTime, int teamNumber, int& rightEdge)
+{
+	const overviewInfo_t& overview = gHUD.m_Spectator.m_OverviewData;
+	int left = 0, top = 0, wide = 0, tall = 0;
+	if( !GetOverviewBounds(left, top, wide, tall) )
+		return false;
+
+	float zoom = cl_radar_overview_zoom ? cl_radar_overview_zoom->value : 1.0f;
+	zoom = zoom < 1.0f ? 1.0f : (zoom > 2.5f ? 2.5f : zoom);
+	const float span = 1.0f / zoom;
+	float u0 = 0.0f, v0 = 0.0f;
+	if( zoom > 1.001f )
+	{
+		float playerU = 0.5f, playerV = 0.5f;
+		WorldToOverviewUV(gHUD.m_vecOrigin, playerU, playerV);
+		u0 = playerU - span * 0.5f;
+		v0 = playerV - span * 0.5f;
+		u0 = u0 < 0.0f ? 0.0f : (u0 > 1.0f - span ? 1.0f - span : u0);
+		v0 = v0 < 0.0f ? 0.0f : (v0 > 1.0f - span ? 1.0f - span : v0);
+	}
+
+	if( !CS16VGUI2_DrawHudOverviewRegion(overview.layersImages[0],
 		!overview.rotated, left, top,
-		wide, tall, min(255, max(80, (int)cl_radar_alpha->value + 55))) )
+		wide, tall, min(255, max(80, (int)cl_radar_alpha->value + 55)),
+		u0, v0, u0 + span, v0 + span) )
 		return false;
 	rightEdge = left + wide;
 
@@ -465,37 +537,63 @@ bool CHudRadar::DrawOverviewRadar(float flTime, int teamNumber, int& rightEdge)
 	CS16VGUI2_DrawHudRect(left, top, 2, tall, 235, 155, 35, 220);
 	CS16VGUI2_DrawHudRect(left + wide - 2, top, 2, tall, 235, 155, 35, 220);
 
+	auto projectMarker = [&](const Vector& world, bool clampToEdge, int& screenX, int& screenY) -> bool
+	{
+		float texU = 0.0f, texV = 0.0f;
+		if( !WorldToOverviewUV(world, texU, texV) )
+			return false;
+		float px = static_cast<float>(left) + ((texU - u0) / span) * static_cast<float>(wide - 1);
+		float py = static_cast<float>(top) + ((texV - v0) / span) * static_cast<float>(tall - 1);
+		const float minX = static_cast<float>(left + 5);
+		const float maxX = static_cast<float>(left + wide - 6);
+		const float minY = static_cast<float>(top + 5);
+		const float maxY = static_cast<float>(top + tall - 6);
+		if( px < minX || px > maxX || py < minY || py > maxY )
+		{
+			if( !clampToEdge )
+				return false;
+			px = px < minX ? minX : (px > maxX ? maxX : px);
+			py = py < minY ? minY : (py > maxY ? maxY : py);
+		}
+		screenX = static_cast<int>(px + 0.5f);
+		screenY = static_cast<int>(py + 0.5f);
+		return true;
+	};
+
+	const bool zoomed = zoom > 1.001f;
+	const bool useTeammateColors = !cl_radar_teammate_colors || cl_radar_teammate_colors->value != 0.0f;
+
 	for( int i = 1; i <= MAX_PLAYERS; ++i )
 	{
-		if( i != gHUD.m_Scoreboard.m_iPlayerNum &&
-			(g_PlayerExtraInfo[i].dead ||
-			 g_PlayerExtraInfo[i].teamnumber != teamNumber ||
-			 !FlashTime(flTime, &g_PlayerExtraInfo[i])) )
-			continue;
 		if( i == gHUD.m_Scoreboard.m_iPlayerNum ||
-			g_PlayerExtraInfo[i].teamnumber == teamNumber )
-		{
-			int markerX, markerY;
-			const Vector origin = i == gHUD.m_Scoreboard.m_iPlayerNum
-				? gHUD.m_vecOrigin : g_PlayerExtraInfo[i].origin;
-			if( !OverviewToPanel(origin, left, top, wide, tall,
-				markerX, markerY) )
-				continue;
-			int mr = teamNumber == TEAM_CT ? 90 : 255;
-			int mg = teamNumber == TEAM_CT ? 175 : 180;
-			int mb = teamNumber == TEAM_CT ? 255 : 70;
-			int size = 5;
-			if( i == gHUD.m_Scoreboard.m_iPlayerNum )
-			{ mr = 255; mg = 225; mb = 80; size = 7; }
-			else if( g_PlayerExtraInfo[i].talking )
-			{ mr = 65; mg = 255; mb = 90; size = 7; }
-			else if( g_PlayerExtraInfo[i].has_c4 || g_PlayerExtraInfo[i].vip )
-			{ mr = 255; mg = 70; mb = 45; size = 7; }
-			CS16VGUI2_DrawHudRect(markerX - size / 2 - 1,
-				markerY - size / 2 - 1, size + 2, size + 2, 0, 0, 0, 210);
-			CS16VGUI2_DrawHudRect(markerX - size / 2,
-				markerY - size / 2, size, size, mr, mg, mb, 255);
-		}
+			g_PlayerExtraInfo[i].dead ||
+			g_PlayerExtraInfo[i].teamnumber != teamNumber ||
+			!FlashTime(flTime, &g_PlayerExtraInfo[i]) )
+			continue;
+
+		int markerX, markerY;
+		if( !projectMarker(g_PlayerExtraInfo[i].origin, zoomed, markerX, markerY) )
+			continue;
+
+		int mr = teamNumber == TEAM_CT ? 90 : 255;
+		int mg = teamNumber == TEAM_CT ? 175 : 180;
+		int mb = teamNumber == TEAM_CT ? 255 : 70;
+		if( useTeammateColors )
+			GetTeammateColor(i, mr, mg, mb);
+
+		if( g_PlayerExtraInfo[i].talking )
+			CS16VGUI2_DrawHudRect(markerX - 4, markerY - 4, 9, 9, 65, 255, 95, 255);
+		else if( g_PlayerExtraInfo[i].has_c4 || g_PlayerExtraInfo[i].vip )
+			CS16VGUI2_DrawHudRect(markerX - 4, markerY - 4, 9, 9, 255, 70, 40, 255);
+
+		CS16VGUI2_DrawHudRect(markerX - 3, markerY - 3, 7, 7, 0, 0, 0, 225);
+		CS16VGUI2_DrawHudRect(markerX - 2, markerY - 2, 5, 5, mr, mg, mb, 255);
+
+		const float dz = g_PlayerExtraInfo[i].origin.z - gHUD.m_vecOrigin.z;
+		if( dz >= 128.0f )
+			CS16VGUI2_DrawHudRect(markerX - 1, markerY - 5, 3, 2, 255, 255, 255, 220);
+		else if( dz <= -128.0f )
+			CS16VGUI2_DrawHudRect(markerX - 1, markerY + 4, 3, 2, 255, 255, 255, 220);
 	}
 
 	if( teamNumber == TEAM_TERRORIST && !g_PlayerExtraInfo[33].dead &&
@@ -503,18 +601,51 @@ bool CHudRadar::DrawOverviewRadar(float flTime, int teamNumber, int& rightEdge)
 		FlashTime(flTime, &g_PlayerExtraInfo[33]) )
 	{
 		int markerX, markerY;
-		if( OverviewToPanel(g_PlayerExtraInfo[33].origin, left, top, wide, tall,
-			markerX, markerY) )
+		if( projectMarker(g_PlayerExtraInfo[33].origin, zoomed, markerX, markerY) )
 		{
-			CS16VGUI2_DrawHudRect(markerX - 5, markerY - 1, 11, 3,
-				255, 55, 35, 255);
-			CS16VGUI2_DrawHudRect(markerX - 1, markerY - 5, 3, 11,
-				255, 55, 35, 255);
+			const bool planted = g_PlayerExtraInfo[33].playerclass != 0;
+			const int arm = planted ? 6 : 5;
+			CS16VGUI2_DrawHudRect(markerX - arm - 1, markerY - 2, arm * 2 + 3, 5, 0, 0, 0, 220);
+			CS16VGUI2_DrawHudRect(markerX - 2, markerY - arm - 1, 5, arm * 2 + 3, 0, 0, 0, 220);
+			CS16VGUI2_DrawHudRect(markerX - arm, markerY - 1, arm * 2 + 1, 3, 255, 65, 35, 255);
+			CS16VGUI2_DrawHudRect(markerX - 1, markerY - arm, 3, arm * 2 + 1, 255, 65, 35, 255);
+			CS16VGUI2_DrawHudRect(markerX - 1, markerY - 1, 3, 3, 255, 230, 120, 255);
+		}
+	}
+	else if( teamNumber == TEAM_CT )
+	{
+		for( int i = 0; i < MAX_HOSTAGES; ++i )
+		{
+			if( !HostageFlashTime(flTime, g_HostageInfo + i) )
+				continue;
+
+			int markerX, markerY;
+			if( !projectMarker(g_HostageInfo[i].origin, zoomed, markerX, markerY) )
+				continue;
+
+			const bool dead = g_HostageInfo[i].dead != 0;
+			CS16VGUI2_DrawHudRect(markerX - 3, markerY - 3, 7, 7, 0, 0, 0, 225);
+			CS16VGUI2_DrawHudRect(markerX - 2, markerY - 2, 5, 5,
+				dead ? 235 : 85, dead ? 55 : 200, dead ? 55 : 255, 255);
+			CS16VGUI2_DrawHudRect(markerX, markerY, 1, 1, 255, 255, 255, 255);
+		}
+	}
+
+	{
+		int markerX, markerY;
+		if( projectMarker(gHUD.m_vecOrigin, true, markerX, markerY) )
+		{
+			CS16VGUI2_DrawHudRect(markerX - 4, markerY - 4, 9, 9, 0, 0, 0, 235);
+			CS16VGUI2_DrawHudRect(markerX - 3, markerY - 3, 7, 7, 255, 235, 110, 255);
+			const float yaw = DEG2RAD(gHUD.m_vecAngles.y);
+			const int fx = markerX + static_cast<int>(cos(yaw) * 4.5f + (cos(yaw) >= 0.0 ? 0.5 : -0.5));
+			const int fy = markerY - static_cast<int>(sin(yaw) * 4.5f + (sin(yaw) >= 0.0 ? 0.5 : -0.5));
+			CS16VGUI2_DrawHudRect(fx - 1, fy - 1, 3, 3, 255, 255, 255, 255);
 		}
 	}
 
 	if( cl_radar_show_location->value > 0.0f )
-		DrawPlayerLocation(top + tall + 5);
+		DrawPlayerLocation(left + wide / 2, top + tall + 5);
 	return true;
 }
 
@@ -523,7 +654,7 @@ void CHudRadar::DrawTopRoster(int radarRightEdge)
 	if( g_iUser1 )
 		return;
 
-	constexpr int maxPlayersPerTeam = 10;
+	constexpr int maxPlayersPerTeam = 16;
 	const int size = ScreenHeight >= 900 ? 28 : 22;
 	const int step = size + 5;
 	const int centerWide = 96;
@@ -536,6 +667,7 @@ void CHudRadar::DrawTopRoster(int radarRightEdge)
 	const int slotsPerTeam = min( maxPlayersPerTeam, max( 0, ( teamSpace + step - size ) / step ) );
 	int teams[2][maxPlayersPerTeam];
 	int counts[2] = { 0, 0 };
+	int totals[2] = { 0, 0 };
 	int alive[2] = { 0, 0 };
 	bool hasPlayers = false;
 	for( int i = 1; i <= MAX_PLAYERS; ++i )
@@ -546,6 +678,7 @@ void CHudRadar::DrawTopRoster(int radarRightEdge)
 			(g_PlayerExtraInfo[i].teamnumber == TEAM_CT ? 1 : -1);
 		if( slot < 0 ) continue;
 		hasPlayers = true;
+		++totals[slot];
 		if( counts[slot] < slotsPerTeam ) teams[slot][counts[slot]++] = i;
 		if( !g_PlayerExtraInfo[i].dead ) ++alive[slot];
 	}
@@ -569,6 +702,16 @@ void CHudRadar::DrawTopRoster(int radarRightEdge)
 			CS16VGUI2_DrawHudRect(x, y, size, size, 8, 8, 8, 210);
 			CS16Steam_QueueAvatar(player, g_PlayerInfoList[player].m_nSteamID,
 				x, y, size, dead ? 65 : 255, gHUD.m_flTime);
+			const int localTeam = g_PlayerExtraInfo[gHUD.m_Scoreboard.m_iPlayerNum].teamnumber;
+			if( (!cl_radar_teammate_colors || cl_radar_teammate_colors->value != 0.0f) &&
+				!dead && (localTeam == TEAM_TERRORIST || localTeam == TEAM_CT) &&
+				g_PlayerExtraInfo[player].teamnumber == localTeam )
+			{
+				int pr, pg, pb;
+				GetTeammateColor(player, pr, pg, pb);
+				CS16VGUI2_DrawHudRect(x, y + size - 6, 6, 6, 0, 0, 0, 210);
+				CS16VGUI2_DrawHudRect(x + 1, y + size - 5, 4, 4, pr, pg, pb, 255);
+			}
 			if( g_PlayerExtraInfo[player].talking )
 				CS16VGUI2_DrawHudRect(x + size - 6, y + size - 6, 6, 6,
 					55, 255, 85, 255);
@@ -583,6 +726,21 @@ void CHudRadar::DrawTopRoster(int radarRightEdge)
 		centerWide, size + 4, 0, 0, 0, 170);
 	CS16VGUI2_DrawHudString(centerX - textWide / 2,
 		y + (size - textTall) / 2, score, 245, 185, 75, 255);
+	for( int side = 0; side < 2; ++side )
+	{
+		const int hidden = totals[side] - counts[side];
+		if( hidden <= 0 )
+			continue;
+		char overflow[16];
+		snprintf(overflow, sizeof(overflow), "+%d", hidden);
+		int wide = 0, tall = 0;
+		CS16VGUI2_GetHudStringSize(overflow, &wide, &tall);
+		const int offset = centerWide / 2 - 3;
+		const int x = side ? centerX + offset - wide : centerX - offset;
+		const int labelY = y + size + 4;
+		CS16VGUI2_DrawHudRect(x - 2, labelY - 1, wide + 4, tall + 2, 0, 0, 0, 170);
+		CS16VGUI2_DrawHudString(x, labelY, overflow, 210, 210, 210, 255);
+	}
 }
 
 void CHudRadar::DrawGuide()
@@ -613,15 +771,13 @@ void CHudRadar::DrawGuide()
 
 }
 
-void CHudRadar::DrawPlayerLocation( int y )
+void CHudRadar::DrawPlayerLocation( int centerX, int y )
 {
 	const char *szLocation = g_PlayerExtraInfo[gHUD.m_Scoreboard.m_iPlayerNum].location;
 	if( szLocation[0] )
 	{
-		int x = (m_hRadarOpaque.rect.Width()) / 2;
 		int len = DrawUtils::ConsoleStringLen( szLocation );
-
-		x = x - len / 2;
+		int x = max( 4, centerX - len / 2 );
 
 		DrawUtils::DrawConsoleString( x, y, szLocation );
 	}

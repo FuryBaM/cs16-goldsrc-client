@@ -205,7 +205,17 @@ int CVoiceStatus::Draw(float)
 	const int iconGap = iconWidth ? 4 : 0;
 	cl_entity_t *localPlayer = gEngfuncs.GetLocalPlayer();
 	const int localIndex = localPlayer ? localPlayer->index : 0;
+	const int maxClients = gEngfuncs.GetMaxClients();
 	int y = ScreenHeight / 2;
+	const int listBottom = ScreenHeight - m_pHelper->GetAckIconHeight() - iconHeight - 4;
+	const int capacity = max(0, (listBottom - y + 2) / (rowHeight + 2));
+	struct Speaker
+	{
+		int playerIndex;
+		hud_player_info_t info;
+	};
+	Speaker speakers[VOICE_MAX_PLAYERS];
+	int speakerCount = 0;
 
 	for (int clientIndex = 0; clientIndex < VOICE_MAX_PLAYERS; ++clientIndex)
 	{
@@ -213,16 +223,23 @@ int CVoiceStatus::Draw(float)
 			continue;
 
 		const int playerIndex = clientIndex + 1;
-		if (playerIndex == localIndex || playerIndex > gEngfuncs.GetMaxClients())
+		if (playerIndex == localIndex || playerIndex > maxClients)
 			continue;
 		if (IsPlayerBlocked(playerIndex))
 			continue;
 
-		hud_player_info_t info;
-		memset(&info, 0, sizeof(info));
+		hud_player_info_t info{};
 		gEngfuncs.pfnGetPlayerInfo(playerIndex, &info);
 		if (!info.name || !info.name[0])
 			continue;
+		speakers[speakerCount++] = {playerIndex, info};
+	}
+
+	const int visible = speakerCount <= capacity ? speakerCount : max(0, capacity - 1);
+	for (int index = 0; index < visible; ++index)
+	{
+		const int playerIndex = speakers[index].playerIndex;
+		const hud_player_info_t& info = speakers[index].info;
 
 		int teamColor[3] = { 255, 255, 255 };
 		m_pHelper->GetPlayerTextColor(playerIndex, teamColor);
@@ -274,6 +291,17 @@ int CVoiceStatus::Draw(float)
 			y + (rowHeight - gHUD.m_iFontHeight) / 2,
 			ScreenWidth - 8, info.name, 255, 255, 255);
 		y += rowHeight + 2;
+	}
+
+	if (capacity > 0 && visible < speakerCount)
+	{
+		char label[16];
+		snprintf(label, sizeof(label), "+%d", speakerCount - visible);
+		const int width = DrawUtils::HudStringLen(label) + 8;
+		const int x = max(0, ScreenWidth - width - 8);
+		FillRGBABlend(x, y, width, rowHeight, 0, 0, 0, 150);
+		DrawUtils::DrawHudString(x + 4, y + (rowHeight - gHUD.m_iFontHeight) / 2,
+			ScreenWidth - 8, label, 255, 255, 255);
 	}
 
 	// Match the original voice acknowledgement: while the local microphone is

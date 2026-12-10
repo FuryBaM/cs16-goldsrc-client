@@ -1,7 +1,3 @@
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
 #include "settings_overlay.h"
 #include "hud/crosshair_profile.h"
 
@@ -35,10 +31,14 @@ struct Box
 constexpr Box Panel{24, 22, 592, 436};
 constexpr Box Close{566, 39, 26, 24};
 constexpr Box Tabs[]{
-    {48, 79, 98, 27}, {152, 79, 100, 27}, {258, 79, 72, 27},
-    {336, 79, 64, 27}, {406, 79, 76, 27}, {488, 79, 104, 27}
+    {48, 79, 98, 27},
+    {152, 79, 100, 27},
+    {258, 79, 72, 27},
+    {336, 79, 64, 27},
+    {406, 79, 76, 27},
+    {488, 79, 104, 27}
 };
-constexpr const char* TabNames[]{"Crosshair", "#CS16_Setting_Viewmodel", "Radar", "HUD", "Menus", "Gameplay"};
+constexpr const char* TabNames[]{"#CS16_Setting_Crosshair", "#CS16_Setting_Viewmodel", "#CS16_Setting_Radar", "#CS16_Setting_Hud", "#CS16_Setting_Menus", "#CS16_Setting_Gameplay"};
 static_assert(sizeof(Tabs) / sizeof(Tabs[0]) == sizeof(TabNames) / sizeof(TabNames[0]),
     "Tab geometry and names must match");
 constexpr Box StylePrev{145, 120, 23, 23}, StyleNext{303, 120, 23, 23};
@@ -46,9 +46,9 @@ constexpr Box OutlinePrev{145, 296, 23, 23}, OutlineNext{303, 296, 23, 23};
 constexpr Box Dot{48, 341, 75, 26}, Tee{132, 341, 88, 26}, Recoil{229, 341, 97, 26};
 constexpr Box PasteCode{48, 392, 136, 28}, CopyCode{194, 392, 136, 28}, Reset{340, 392, 148, 28};
 constexpr Box Preview{347, 122, 245, 119};
-constexpr const char* Styles[]{"Dynamic cross", "Dynamic circle", "Legacy dynamic", "Static circle",
-    "Static cross", "Shot feedback", "Dot only", "Dynamic quad", "Static square", "Static quad"};
-constexpr const char* Outlines[]{"Off", "Full", "Half"};
+constexpr const char* Styles[]{"#CS16_Setting_DynamicCross", "#CS16_Setting_DynamicCircle", "#CS16_Setting_LegacyDynamic", "#CS16_Setting_StaticCircle",
+    "#CS16_Setting_StaticCross", "#CS16_Setting_ShotFeedback", "#CS16_Setting_DotOnly", "#CS16_Setting_DynamicQuad", "#CS16_Setting_StaticSquare", "#CS16_Setting_StaticQuad"};
+constexpr const char* Outlines[]{"#CS16_Setting_Off", "#CS16_Setting_Full", "#CS16_Setting_Half"};
 
 struct Choices
 {
@@ -64,44 +64,52 @@ struct CvarChoices
 };
 
 constexpr CvarChoices ViewmodelOptions[]{
-    {{"#CS16_Setting_BobStyle", 154, {"#CS16_Setting_Classic", "#CS16_Setting_Modern"}}, "cl_viewmodel_bob_style"},
-    {{"#CS16_Setting_StrafeLean", 234, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_viewmodel_strafe_lean"}
+    {{"#CS16_Setting_WeaponHand", 113, {"#CS16_Setting_Left", "#CS16_Setting_Right"}}, "cl_righthand"},
+    {{"#CS16_Setting_SmoothBlend", 141, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_viewmodel_blend"},
+    {{"#CS16_Setting_BobStyle", 197, {"#CS16_Setting_Classic", "#CS16_Setting_Modern"}}, "cl_viewmodel_bob_style"},
+    {{"#CS16_Setting_StrafeLean", 251, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_viewmodel_strafe_lean"}
 };
-constexpr Choices BobChoice{"#CS16_Setting_ViewmodelBob", 122, {"#CS16_Setting_Off", "#CS16_Setting_Minimal", "#CS16_Setting_Normal"}};
+constexpr Choices BobChoice{"#CS16_Setting_ViewmodelBob", 169, {"#CS16_Setting_Off", "#CS16_Setting_Minimal", "#CS16_Setting_Normal"}};
 constexpr float BobValues[]{0.0f, 0.002f, 0.01f};
+constexpr Box PresetClassic{48, 399, 108, 28};
+constexpr Box PresetDesktop{166, 399, 128, 28};
+constexpr Box PresetCS2Classic{304, 399, 124, 28};
+constexpr Box PresetReset{438, 399, 108, 28};
 
-constexpr Choices RadarVisibility{"Show radar (this map)", 122, {"Off", "On"}};
+constexpr Choices RadarVisibility{"#CS16_Setting_ShowRadar", 116, {"#CS16_Setting_Off", "#CS16_Setting_On"}};
 constexpr CvarChoices RadarOptions[]{
-    {{"Radar mode", 156, {"Follow HUD", "Classic", "Overview"}}, "cl_radar_overview"},
-    {{"Classic radar guides", 190, {"Follow HUD", "Off", "On"}}, "cl_radar_style"},
-    {{"Classic radar background", 224, {"Translucent", "Opaque"}}, "cl_radartype"},
-    {{"Location label", 258, {"Off", "On"}}, "cl_radar_show_location"}
+    {{"#CS16_Setting_RadarMode", 146, {"#CS16_Setting_FollowHud", "#CS16_Setting_Classic", "#CS16_Setting_Overview"}}, "cl_radar_overview"},
+    {{"#CS16_Setting_TeammateColors", 176, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_radar_teammate_colors"},
+    {{"#CS16_Setting_RadarGuides", 206, {"#CS16_Setting_FollowHud", "#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_radar_style"},
+    {{"#CS16_Setting_RadarBackground", 236, {"#CS16_Setting_Translucent", "#CS16_Setting_Opaque"}}, "cl_radartype"},
+    {{"#CS16_Setting_LocationLabel", 266, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_radar_show_location"}
 };
 
 constexpr CvarChoices HudOptions[]{
-    {{"Default style", 122, {"Classic", "Modern"}}, "cl_hud_modern"},
-    {{"Top team roster", 168, {"Follow HUD", "Off", "On"}}, "cl_team_roster"},
-    {{"Scoreboard avatars", 202, {"Follow HUD", "Off", "On"}}, "cl_scoreboard_avatars"},
-    {{"Spectator layout", 236, {"Follow HUD", "Classic", "Modern"}}, "cl_spectator_hud_modern"},
-    {{"Kill feed", 270, {"Follow HUD", "Classic", "Modern"}}, "cl_killfeed_modern"},
-    {{"Voice chat display", 304, {"Follow HUD", "Classic", "Modern"}}, "cl_voice_modern"},
-    {{"HUD font", 350, {"Game font", "Bitmap"}}, "cl_hud_font"}
+    {{"#CS16_Setting_DefaultStyle", 120, {"#CS16_Setting_Classic", "#CS16_Setting_Modern"}}, "cl_hud_modern"},
+    {{"#CS16_Setting_Roster", 160, {"#CS16_Setting_FollowHud", "#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_team_roster"},
+    {{"#CS16_Setting_ScoreAvatars", 190, {"#CS16_Setting_FollowHud", "#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_scoreboard_avatars"},
+    {{"#CS16_Setting_SpectatorLayout", 220, {"#CS16_Setting_FollowHud", "#CS16_Setting_Classic", "#CS16_Setting_Modern"}}, "cl_spectator_hud_modern"},
+    {{"#CS16_Setting_KillFeed", 250, {"#CS16_Setting_FollowHud", "#CS16_Setting_Classic", "#CS16_Setting_Modern"}}, "cl_killfeed_modern"},
+    {{"#CS16_Setting_VoiceDisplay", 280, {"#CS16_Setting_FollowHud", "#CS16_Setting_Classic", "#CS16_Setting_Modern"}}, "cl_voice_modern"},
+    {{"#CS16_Setting_Inventory", 310, {"#CS16_Setting_FollowHud", "#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_hud_inventory"},
+    {{"#CS16_Setting_HudFont", 352, {"#CS16_Setting_GameFont", "#CS16_Setting_Bitmap"}}, "cl_hud_font"}
 };
 
-constexpr Choices PreviewOption{"3D model previews", 122, {"Off", "On"}};
+constexpr Choices PreviewOption{"#CS16_Setting_ModelPreviews", 122, {"#CS16_Setting_Off", "#CS16_Setting_On"}};
 constexpr CvarChoices MenuOptions[]{
-    {{"Game menus", 211, {"Text", "Graphical"}}, "cs_vgui_enable"}
+    {{"#CS16_Setting_GameMenus", 211, {"#CS16_Setting_Text", "#CS16_Setting_Graphical"}}, "cs_vgui_enable"}
 };
 
 constexpr CvarChoices GameplayOptions[]{
-    {{"Smooth viewmodel blend", 120, {"Off", "On"}}, "cl_viewmodel_blend"},
-    {{"Weapon hand", 152, {"Left", "Right"}}, "cl_righthand"},
-    {{"Classic crosshair recoil", 184, {"Pinned", "Follow"}}, "cl_recoil_crosshair_scale"},
-    {{"Uniform player models", 216, {"Off", "On"}}, "cl_minmodels"},
-    {{"Scoreboard health", 259, {"Off", "On"}}, "scoreboard_showhealth"},
-    {{"Scoreboard money", 291, {"Off", "On"}}, "scoreboard_showmoney"},
-    {{"Steam Rich Presence", 334, {"Off", "On"}}, "cl_steam_rich_presence"},
-    {{"Discord Rich Presence", 366, {"Off", "On"}}, "cl_discord_rpc"}
+    {{"#CS16_Setting_ClassicRecoil", 120, {"#CS16_Setting_Pinned", "#CS16_Setting_Follow"}}, "cl_recoil_crosshair_scale"},
+    {{"#CS16_Setting_UniformModels", 152, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_minmodels"},
+    {{"#CS16_Setting_MuteEnemy", 184, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_mute_enemy_team"},
+    {{"#CS16_Setting_MuteChat", 216, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_mute_chat"},
+    {{"#CS16_Setting_ScoreHealth", 259, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "scoreboard_showhealth"},
+    {{"#CS16_Setting_ScoreMoney", 291, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "scoreboard_showmoney"},
+    {{"#CS16_Setting_SteamPresence", 334, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_steam_rich_presence"},
+    {{"#CS16_Setting_DiscordPresence", 366, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_discord_rpc"}
 };
 
 enum class SliderFmt { Int, Percent, Tenths, InversePercent };
@@ -129,22 +137,19 @@ struct CvarSlider
 
 constexpr CvarSlider ViewmodelSliders[]{
     // The default cl_bobcycle of 0.8 is shown as 100% frequency.
-    {"#CS16_Setting_BobFrequency", "cl_bobcycle", {303, 185, 285, 22}, 50, 200, 80.0f, SliderFmt::InversePercent},
-    {"#CS16_Setting_StrafeLeanAngle", "cl_viewmodel_strafe_lean_angle", {303, 272, 285, 22}, 0, 70, 0.1f, SliderFmt::Tenths},
-    {"#CS16_Setting_StrafeLeanSpeed", "cl_viewmodel_strafe_lean_speed", {303, 306, 285, 22}, 25, 300, 0.01f, SliderFmt::Percent},
+    {"#CS16_Setting_BobFrequency", "cl_bobcycle", {303, 226, 285, 20}, 50, 200, 80.0f, SliderFmt::InversePercent},
+    {"#CS16_Setting_StrafeLeanAngle", "cl_viewmodel_strafe_lean_angle", {303, 279, 285, 20}, 0, 70, 0.1f, SliderFmt::Tenths},
+    {"#CS16_Setting_StrafeLeanSpeed", "cl_viewmodel_strafe_lean_speed", {303, 302, 285, 20}, 25, 300, 0.01f, SliderFmt::Percent},
+    {"#CS16_Setting_OffsetX", "viewmodel_offset_x", {303, 328, 285, 20}, -25, 25, 0.1f, SliderFmt::Tenths},
+    {"#CS16_Setting_OffsetY", "viewmodel_offset_y", {303, 350, 285, 20}, -20, 20, 0.1f, SliderFmt::Tenths},
+    {"#CS16_Setting_OffsetZ", "viewmodel_offset_z", {303, 372, 285, 20}, -20, 20, 0.1f, SliderFmt::Tenths}
 };
 
-struct RadarSlider
-{
-    const char* label;
-    const char* cvar;
-    Box box;
-    int low, high;
-};
-
-constexpr RadarSlider RadarSliders[]{
-    {"Classic radar range", "cl_radar_scale", {303, 309, 285, 25}, 4, 128},
-    {"Map and guide opacity", "cl_radar_alpha", {303, 350, 285, 25}, 40, 255}
+constexpr CvarSlider RadarSliders[]{
+    {"#CS16_Setting_OverviewSize", "cl_radar_overview_size", {303, 305, 285, 22}, 70, 160, 1.0f, SliderFmt::Percent},
+    {"#CS16_Setting_OverviewZoom", "cl_radar_overview_zoom", {303, 330, 285, 22}, 100, 250, 0.01f, SliderFmt::Percent},
+    {"#CS16_Setting_RadarRange", "cl_radar_scale", {303, 355, 285, 22}, 4, 128, 1.0f, SliderFmt::Int},
+    {"#CS16_Setting_MapOpacity", "cl_radar_alpha", {303, 380, 285, 22}, 40, 255, 1.0f, SliderFmt::Int}
 };
 
 struct Slider
@@ -159,10 +164,10 @@ struct Slider
 };
 
 constexpr Slider Sliders[]{
-    {"Length", {145, 155, 181, 23}, 0, 32, &Profile::length, nullptr},
-    {"Gap", {145, 190, 181, 23}, -12, 32, &Profile::gap, nullptr},
-    {"Thickness", {145, 225, 181, 23}, 0, 12, &Profile::thickness, nullptr},
-    {"Opacity", {145, 260, 181, 23}, 0, 255, nullptr, &GuiColor::a},
+    {"#CS16_Setting_Length", {145, 155, 181, 23}, 0, 32, &Profile::length, nullptr},
+    {"#CS16_Setting_Gap", {145, 190, 181, 23}, -12, 32, &Profile::gap, nullptr},
+    {"#CS16_Setting_Thickness", {145, 225, 181, 23}, 0, 12, &Profile::thickness, nullptr},
+    {"#CS16_Setting_Opacity", {145, 260, 181, 23}, 0, 255, nullptr, &GuiColor::a},
     {"R", {372, 255, 220, 23}, 0, 255, nullptr, &GuiColor::r},
     {"G", {372, 289, 220, 23}, 0, 255, nullptr, &GuiColor::g},
     {"B", {372, 323, 220, 23}, 0, 255, nullptr, &GuiColor::b}
@@ -216,15 +221,7 @@ struct Canvas
         if (*text == '#')
             text = CS16_Localize(text);
         wchar_t buffer[256];
-        int length = 0;
-#ifdef _WIN32
-        const int converted = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, buffer, 256);
-        if (converted > 0)
-            length = converted - 1;
-        else
-#endif
-            while (*text && length < 256)
-                buffer[length++] = static_cast<unsigned char>(*text++);
+        const int length = CS16_VguiTextToWide(text, buffer, sizeof(buffer) / sizeof(buffer[0]), true);
         surface->DrawSetTextFont(large ? title : font);
         surface->DrawSetTextColor(c.r, c.g, c.b, c.a);
         surface->DrawSetTextPos(X(x), Y(y));
@@ -252,8 +249,8 @@ struct Canvas
     {
         const int track = SliderTrack(b);
         const int handle = (std::clamp(value, low, high) - low) * track / (high - low);
-        const int textY = b.y + (fmt == SliderFmt::Int ? 5 : (b.h - 13) / 2);
-        const int trackY = b.y + (fmt == SliderFmt::Int ? 11 : b.h / 2);
+        const int textY = b.y + (b.h - 13) / 2;
+        const int trackY = b.y + b.h / 2;
         Text(labelX, textY, label, Ink);
         Rect({b.x, trackY, track, 2}, Line);
         Rect({b.x, trackY, handle, 2}, Accent);
@@ -268,6 +265,57 @@ struct Canvas
         Text(b.x + track + 10, textY, display, Ink);
     }
 };
+
+int BobSelected()
+{
+    const float bob = CS16VGUI_GetCvarValue("cl_bob");
+    return bob <= 0.0005f ? 0 : (bob <= 0.005f ? 1 : 2);
+}
+
+void ApplyViewmodelPreset(float ox, float oy, float oz, float bob)
+{
+    CS16VGUI_SetCvarValue("viewmodel_offset_x", ox);
+    CS16VGUI_SetCvarValue("viewmodel_offset_y", oy);
+    CS16VGUI_SetCvarValue("viewmodel_offset_z", oz);
+    CS16VGUI_SetCvarValue("cl_bob", bob);
+}
+
+template <size_t N>
+void DrawCvarSliders(const Canvas& canvas, const CvarSlider (&sliders)[N])
+{
+    for (const auto& slider : sliders)
+    {
+        const int step = std::clamp(slider.CurrentStep(), slider.low, slider.high);
+        canvas.SliderRow(slider.box, 48, slider.label, step, slider.low, slider.high,
+            slider.fmt, slider.scale);
+    }
+}
+
+template <size_t N>
+void SetCvarSlider(const CvarSlider (&sliders)[N], int index, int x)
+{
+    const auto& slider = sliders[index];
+    const int step = SliderValue(slider.box, slider.low, slider.high, x);
+    if (step != slider.CurrentStep())
+    {
+        const float value = slider.fmt == SliderFmt::InversePercent ? slider.scale / step : step * slider.scale;
+        CS16VGUI_SetCvarValue(slider.cvar, value);
+    }
+}
+
+template <size_t N>
+int PressCvarSliders(const CvarSlider (&sliders)[N], int x, int y)
+{
+    for (int index = 0; index < static_cast<int>(N); ++index)
+    {
+        if (sliders[index].box.Has(x, y))
+        {
+            SetCvarSlider(sliders, index, x);
+            return index;
+        }
+    }
+    return -1;
+}
 
 int ChoiceSelected(const CvarChoices& option)
 {
@@ -314,57 +362,6 @@ void SetCrosshairSlider(int index, int x)
     slider.Value(profile) = value;
     CS16Crosshair_Apply(profile);
 }
-
-int BobSelected()
-{
-    const float bob = CS16VGUI_GetCvarValue("cl_bob");
-    return bob <= 0.0005f ? 0 : (bob <= 0.005f ? 1 : 2);
-}
-
-template <size_t N>
-void DrawCvarSliders(const Canvas& canvas, const CvarSlider (&sliders)[N])
-{
-    for (const auto& slider : sliders)
-    {
-        const int step = std::clamp(slider.CurrentStep(), slider.low, slider.high);
-        canvas.SliderRow(slider.box, 48, slider.label, step, slider.low, slider.high,
-            slider.fmt, slider.scale);
-    }
-}
-
-template <size_t N>
-void SetCvarSlider(const CvarSlider (&sliders)[N], int index, int x)
-{
-    const auto& slider = sliders[index];
-    const int step = SliderValue(slider.box, slider.low, slider.high, x);
-    if (step != slider.CurrentStep())
-    {
-        const float value = slider.fmt == SliderFmt::InversePercent ? slider.scale / step : step * slider.scale;
-        CS16VGUI_SetCvarValue(slider.cvar, value);
-    }
-}
-
-template <size_t N>
-int PressCvarSliders(const CvarSlider (&sliders)[N], int x, int y)
-{
-    for (int index = 0; index < static_cast<int>(N); ++index)
-    {
-        if (sliders[index].box.Has(x, y))
-        {
-            SetCvarSlider(sliders, index, x);
-            return index;
-        }
-    }
-    return -1;
-}
-
-void SetRadarSlider(int index, int x)
-{
-    const auto& slider = RadarSliders[index];
-    const float value = static_cast<float>(SliderValue(slider.box, slider.low, slider.high, x));
-    if (value != CS16VGUI_GetCvarValue(slider.cvar))
-        CS16VGUI_SetCvarValue(slider.cvar, value);
-}
 }
 
 void CCS16SettingsOverlay::Open()
@@ -383,7 +380,7 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
     c.Rect({0, 0, 640, 480}, {7, 8, 8, 120});
     c.Rect(Panel, {21, 24, 24, 249});
     c.Rect(Panel, Line, true);
-    c.Text(48, 44, "CLIENT SETTINGS", Ink, true);
+    c.Text(48, 44, "#CS16_Setting_Title", Ink, true);
     c.Button(Close, "X");
     c.Rect({48, 106, 544, 1}, Line);
     for (int index = 0; index < static_cast<int>(sizeof(Tabs) / sizeof(Tabs[0])); ++index)
@@ -393,8 +390,15 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
     {
         DrawChoices(c, ViewmodelOptions);
         c.ChoiceRow(BobChoice, BobSelected());
-        c.Rect({48, 218, 544, 1}, Line);
+        c.Rect({48, 248, 544, 1}, Line);
+        c.Rect({48, 324, 544, 1}, Line);
         DrawCvarSliders(c, ViewmodelSliders);
+        c.Rect({48, 394, 544, 1}, Line);
+        c.Button(PresetClassic, "#CS16_Setting_Classic");
+        c.Button(PresetDesktop, "CS2 Desktop");
+        c.Button(PresetCS2Classic, "CS2 Classic");
+        c.Button(PresetReset, "#CS16_Setting_Reset");
+        c.Text(48, 437, "#CS16_Setting_InspectHint", Muted);
         surface->DrawFlushText();
         return;
     }
@@ -402,30 +406,25 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
     {
         c.ChoiceRow(RadarVisibility, CS16VGUI_IsRadarEnabled());
         DrawChoices(c, RadarOptions);
-        c.Rect({48, 297, 544, 1}, Line);
-        for (const auto& slider : RadarSliders)
-        {
-            const float value = std::clamp(CS16VGUI_GetCvarValue(slider.cvar),
-                static_cast<float>(slider.low), static_cast<float>(slider.high));
-            c.SliderRow(slider.box, 48, slider.label, static_cast<int>(value), slider.low, slider.high);
-        }
-        c.Text(48, 408, "Lower range values zoom in on the classic radar.", Muted);
+        c.Rect({48, 298, 544, 1}, Line);
+        DrawCvarSliders(c, RadarSliders);
+        c.Text(48, 414, "#CS16_Setting_RadarHint", Muted);
         surface->DrawFlushText();
         return;
     }
     if (m_tab == Tab::Hud)
     {
-        c.Rect({48, 157, 544, 1}, Line);
-        c.Rect({48, 339, 544, 1}, Line);
+        c.Rect({48, 152, 544, 1}, Line);
+        c.Rect({48, 342, 544, 1}, Line);
         DrawChoices(c, HudOptions);
-        c.Text(48, 408, "Follow HUD uses the default style for that element.", Muted);
+        c.Text(48, 408, "#CS16_Setting_HudHint", Muted);
         surface->DrawFlushText();
         return;
     }
     if (m_tab == Tab::Menus)
     {
         c.ChoiceRow(PreviewOption, CS16MenuPreview_Enabled());
-        c.Text(48, 158, "Show agents and weapons in the team, class and buy menus.", Muted);
+        c.Text(48, 158, "#CS16_Setting_ModelsHint", Muted);
         c.Rect({48, 193, 544, 1}, Line);
         DrawChoices(c, MenuOptions);
         surface->DrawFlushText();
@@ -440,33 +439,33 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
             CS16VGUI_GetCvarValue("cl_discord_rpc") > 0.0f && !CS16Discord_HasValidAppId();
         c.Text(48, 408,
             discordMissingAppId
-                ? "Set cl_discord_appid in console to connect Discord RPC."
-                : "Bind F to inspect or +lookatweapon for smooth weapon inspect.",
+                ? "#CS16_Setting_DiscordHint"
+                : "#CS16_Setting_TabHint",
             discordMissingAppId ? GuiColor{255, 135, 117, 255} : Muted);
         surface->DrawFlushText();
         return;
     }
 
     auto profile = CS16Crosshair_GetProfile();
-    c.Text(48, 125, "Style", Ink);
+    c.Text(48, 125, "#CS16_Setting_Style", Ink);
     c.Button(StylePrev, "<");
     c.Button(StyleNext, ">");
     c.Text(175, 125, Styles[profile.style], Accent);
     for (const auto& slider : Sliders)
         c.SliderRow(slider.box, slider.box.x < 300 ? 48 : 348, slider.name,
             slider.Value(profile), slider.low, slider.high);
-    c.Text(48, 302, "Outline", Ink);
+    c.Text(48, 302, "#CS16_Setting_Outline", Ink);
     c.Button(OutlinePrev, "<");
     c.Button(OutlineNext, ">");
     c.Text(175, 302, Outlines[profile.outlineMode], Accent);
-    c.Button(Dot, "Dot", profile.dot);
-    c.Button(Tee, "T shape", profile.tee);
-    c.Button(Recoil, "Follow recoil", profile.recoil);
+    c.Button(Dot, "#CS16_Setting_Dot", profile.dot);
+    c.Button(Tee, "#CS16_Setting_Tee", profile.tee);
+    c.Button(Recoil, "#CS16_Setting_Recoil", profile.recoil);
 
     c.Rect(Preview, {51, 56, 56, 255});
     c.Rect({Preview.x + Preview.w / 2, Preview.y, Preview.w / 2, Preview.h}, {91, 93, 86, 255});
     c.Rect(Preview, Line, true);
-    c.Text(Preview.x + 10, Preview.y + 9, "Preview 3x", Ink);
+    c.Text(Preview.x + 10, Preview.y + 9, "#CS16_Setting_Preview", Ink);
     surface->DrawFlushText();
     CS16Crosshair_Preview(profile, c.X(Preview.x), c.Y(Preview.y + 24),
         c.X(Preview.x + Preview.w) - c.X(Preview.x), c.Y(Preview.h - 25), height * 3,
@@ -477,10 +476,10 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
         }, surface);
 
     c.Rect({48, 379, 544, 1}, Line);
-    c.Button(PasteCode, "Paste code");
-    c.Button(CopyCode, "Copy CS2 code");
-    c.Button(Reset, "Restore classic");
-    const char* status = *m_status ? m_status : CS16Crosshair_Active() ? "" : "Edit or paste a code to enable a custom crosshair.";
+    c.Button(PasteCode, "#CS16_Setting_Paste");
+    c.Button(CopyCode, "#CS16_Setting_Copy");
+    c.Button(Reset, "#CS16_Setting_Restore");
+    const char* status = *m_status ? m_status : CS16Crosshair_Active() ? "" : "#CS16_Setting_EnableHint";
     if (*status)
         c.Text(48, 432, status, m_error ? GuiColor{255, 135, 117, 255} : Muted);
     surface->DrawFlushText();
@@ -504,12 +503,18 @@ bool CCS16SettingsOverlay::Press(int px, int py, int width, int height)
     {
         if (!ApplyChoice(ViewmodelOptions, x, y))
         {
-            const int choice = ChoiceAt(BobChoice, x, y);
-            if (choice >= 0)
+            const int bobChoice = ChoiceAt(BobChoice, x, y);
+            if (bobChoice >= 0)
             {
-                if (choice != BobSelected())
-                    CS16VGUI_SetCvarValue("cl_bob", BobValues[choice]);
+                if (bobChoice != BobSelected())
+                    CS16VGUI_SetCvarValue("cl_bob", BobValues[bobChoice]);
             }
+            else if (PresetClassic.Has(x, y) || PresetReset.Has(x, y))
+                ApplyViewmodelPreset(0.0f, 0.0f, 0.0f, 0.01f);
+            else if (PresetDesktop.Has(x, y))
+                ApplyViewmodelPreset(1.5f, 1.0f, -0.8f, 0.002f);
+            else if (PresetCS2Classic.Has(x, y))
+                ApplyViewmodelPreset(2.0f, 1.5f, -1.2f, 0.002f);
             else
                 m_slider = PressCvarSliders(ViewmodelSliders, x, y);
         }
@@ -521,13 +526,7 @@ bool CCS16SettingsOverlay::Press(int px, int py, int width, int height)
         if (visibility >= 0)
             CS16VGUI_SetRadarEnabled(visibility);
         else if (!ApplyChoice(RadarOptions, x, y))
-            for (int index = 0; index < static_cast<int>(sizeof(RadarSliders) / sizeof(RadarSliders[0])); ++index)
-                if (RadarSliders[index].box.Has(x, y))
-                {
-                    m_slider = index;
-                    SetRadarSlider(index, x);
-                    break;
-                }
+            m_slider = PressCvarSliders(RadarSliders, x, y);
         return false;
     }
     if (m_tab == Tab::Hud)
@@ -556,7 +555,7 @@ bool CCS16SettingsOverlay::Press(int px, int py, int width, int height)
     else if (Reset.Has(x, y))
     {
         CS16Crosshair_Reset();
-        m_status = "Classic crosshair restored.";
+        m_status = "#CS16_Setting_Restored";
         m_error = false;
     }
     else
@@ -597,7 +596,7 @@ void CCS16SettingsOverlay::Drag(int x, int width, bool down)
     if (m_tab == Tab::Viewmodel)
         SetCvarSlider(ViewmodelSliders, m_slider, x * 640 / width);
     else if (m_tab == Tab::Radar)
-        SetRadarSlider(m_slider, x * 640 / width);
+        SetCvarSlider(RadarSliders, m_slider, x * 640 / width);
     else if (m_tab == Tab::Crosshair)
         SetCrosshairSlider(m_slider, x * 640 / width);
 }
@@ -609,7 +608,7 @@ void CCS16SettingsOverlay::Paste()
     char* text = SDL_GetClipboardText();
     m_error = !CS16Crosshair_Import(text);
     SDL_free(text);
-    m_status = m_error ? "Clipboard does not contain a supported crosshair code." : "Crosshair imported.";
+    m_status = m_error ? "#CS16_Setting_BadClipboard" : "#CS16_Setting_Imported";
 }
 
 void CCS16SettingsOverlay::Copy()
@@ -619,10 +618,10 @@ void CCS16SettingsOverlay::Copy()
     char code[CS16CrosshairCodeCapacity];
     if (!CS16Crosshair_Export(code))
     {
-        m_status = "Edit or import a profile before copying.";
+        m_status = "#CS16_Setting_CopyHint";
         m_error = true;
         return;
     }
     m_error = SDL_SetClipboardText(code) != 0;
-    m_status = m_error ? "Could not copy the code." : "CS2 code copied.";
+    m_status = m_error ? "#CS16_Setting_CopyFailed" : "#CS16_Setting_Copied";
 }

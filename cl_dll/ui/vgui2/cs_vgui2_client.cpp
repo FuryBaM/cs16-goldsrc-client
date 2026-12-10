@@ -1,6 +1,7 @@
 #include "cs_vgui2.h"
 #include "cs_vgui2_client.h"
 #include "cs_vgui.h"
+#include "ui/common/cs_localize.h"
 #include "menu_preview.h"
 #include "settings_overlay.h"
 
@@ -78,13 +79,14 @@ enum
     // server messages plus ShowMenu can exceed 128 entries in one frame.
     MAX_HUD_TEXT_DRAWS = 2048,
     MAX_HUD_IMAGE_DRAWS = 64,
-    MAX_HUD_RECT_DRAWS = 192,
+    MAX_HUD_RECT_DRAWS = 256,
     MAX_SCOREBOARD_RECT_DRAWS = 112,
     MAX_SCOREBOARD_CHARACTERS = 8192,
     MAX_HUD_OVERLAY_DRAWS = 24,
     MAX_HUD_AVATARS = 33,
     MAX_HUD_AVATAR_SIDE = 64,
-    MAX_HUD_OVERVIEW_SIDE = 512
+    MAX_HUD_OVERVIEW_SIDE = 512,
+    MAX_HUD_OVERVIEW_ZOOM_SIDE = 256
 };
 
 struct HudTextDraw
@@ -121,12 +123,14 @@ struct HudRectDraw
 struct HudOverviewDraw
 {
     int x, y, wide, tall, alpha;
+    float u0, v0, u1, v1;
     bool active;
 };
 
 struct HudAvatar
 {
     unsigned long long steamId;
+    int image;
     int wide, tall;
     int textureId;
     bool valid, dirty;
@@ -219,61 +223,60 @@ struct ResourceLabel
 
 struct BuyEntry
 {
-    const char* label;
     const char* command;
 };
 
 const BuyEntry g_pistolsT[] =
 {
-    { "1  GLOCK 18", "glock\n" }, { "2  USP .45", "usp\n" },
-    { "3  P228", "p228\n" }, { "4  DESERT EAGLE", "deagle\n" },
-    { "5  DUAL ELITES", "elites\n" }
+    { "glock\n" }, { "usp\n" },
+    { "p228\n" }, { "deagle\n" },
+    { "elites\n" }
 };
 const BuyEntry g_pistolsCT[] =
 {
-    { "1  GLOCK 18", "glock\n" }, { "2  USP .45", "usp\n" },
-    { "3  P228", "p228\n" }, { "4  DESERT EAGLE", "deagle\n" },
-    { "5  FIVE-SEVEN", "fiveseven\n" }
+    { "glock\n" }, { "usp\n" },
+    { "p228\n" }, { "deagle\n" },
+    { "fiveseven\n" }
 };
 const BuyEntry g_shotguns[] =
 {
-    { "1  M3 SUPER 90", "m3\n" }, { "2  XM1014", "xm1014\n" }
+    { "m3\n" }, { "xm1014\n" }
 };
 const BuyEntry g_smgsT[] =
 {
-    { "1  MAC-10", "mac10\n" }, { "2  MP5 NAVY", "mp5\n" },
-    { "3  UMP45", "ump45\n" }, { "4  P90", "p90\n" }
+    { "mac10\n" }, { "mp5\n" },
+    { "ump45\n" }, { "p90\n" }
 };
 const BuyEntry g_smgsCT[] =
 {
-    { "1  TMP", "tmp\n" }, { "2  MP5 NAVY", "mp5\n" },
-    { "3  UMP45", "ump45\n" }, { "4  P90", "p90\n" }
+    { "tmp\n" }, { "mp5\n" },
+    { "ump45\n" }, { "p90\n" }
 };
 const BuyEntry g_riflesT[] =
 {
-    { "1  GALIL", "galil\n" }, { "2  AK-47", "ak47\n" },
-    { "3  SCOUT", "scout\n" }, { "4  SG-552", "sg552\n" },
-    { "5  AWP", "awp\n" }, { "6  G3/SG-1", "g3sg1\n" }
+    { "galil\n" }, { "ak47\n" },
+    { "scout\n" }, { "sg552\n" },
+    { "awp\n" }, { "g3sg1\n" }
 };
 const BuyEntry g_riflesCT[] =
 {
-    { "1  FAMAS", "famas\n" }, { "2  SCOUT", "scout\n" },
-    { "3  M4A1", "m4a1\n" }, { "4  AUG", "aug\n" },
-    { "5  SG-550", "sg550\n" }, { "6  AWP", "awp\n" }
+    { "famas\n" }, { "scout\n" },
+    { "m4a1\n" }, { "aug\n" },
+    { "sg550\n" }, { "awp\n" }
 };
-const BuyEntry g_machineGuns[] = { { "1  M249", "m249\n" } };
+const BuyEntry g_machineGuns[] = { { "m249\n" } };
 const BuyEntry g_equipmentT[] =
 {
-    { "1  KEVLAR", "vest\n" }, { "2  KEVLAR + HELMET", "vesthelm\n" },
-    { "3  FLASHBANG", "flash\n" }, { "4  HE GRENADE", "hegren\n" },
-    { "5  SMOKE GRENADE", "sgren\n" }, { "6  NIGHTVISION", "nvgs\n" }
+    { "vest\n" }, { "vesthelm\n" },
+    { "flash\n" }, { "hegren\n" },
+    { "sgren\n" }, { "nvgs\n" }
 };
 const BuyEntry g_equipmentCT[] =
 {
-    { "1  KEVLAR", "vest\n" }, { "2  KEVLAR + HELMET", "vesthelm\n" },
-    { "3  FLASHBANG", "flash\n" }, { "4  HE GRENADE", "hegren\n" },
-    { "5  SMOKE GRENADE", "sgren\n" }, { "6  DEFUSE KIT", "defuser\n" },
-    { "7  NIGHTVISION", "nvgs\n" }, { "8  TACTICAL SHIELD", "shield\n" }
+    { "vest\n" }, { "vesthelm\n" },
+    { "flash\n" }, { "hegren\n" },
+    { "sgren\n" }, { "defuser\n" },
+    { "nvgs\n" }, { "shield\n" }
 };
 
 class CCS16VGUI2Viewport : public vgui2::IClientPanel
@@ -294,11 +297,13 @@ public:
           m_previewTexture(0), m_loadedPreviewEntry(-1),
           m_logoTexture(0), m_logoLoaded(false),
           m_overviewTexture(0), m_overviewWide(0), m_overviewTall(0),
-          m_overviewDirty(false), m_overviewRotateClockwise(false)
+          m_overviewDirty(false), m_overviewRotateClockwise(false),
+          m_overviewZoomActive(false),
+          m_overviewCropX(0), m_overviewCropY(0), m_overviewCropW(0), m_overviewCropH(0)
     {
         m_title[0] = '\0';
         m_overviewPath[0] = '\0';
-        m_hudOverviewDraw.active = false;
+        m_hudOverviewDraw = {};
         memset(m_hudAvatars, 0, sizeof(m_hudAvatars));
         ResetLayout();
     }
@@ -361,6 +366,15 @@ public:
     void Shutdown()
     {
         HideMenu();
+        if (m_surface)
+        {
+            for (const HudAvatar& avatar : m_hudAvatars)
+                if (avatar.textureId && m_surface->IsTextureIDValid(avatar.textureId))
+                    m_surface->DeleteTextureByID(avatar.textureId);
+            for (int texture : {m_previewTexture, m_modelPreviewTexture, m_logoTexture, m_overviewTexture})
+                if (texture && m_surface->IsTextureIDValid(texture))
+                    m_surface->DeleteTextureByID(texture);
+        }
         if (m_hudVPanel && m_ivgui)
             m_ivgui->FreePanel(m_hudVPanel);
         if (m_vpanel && m_ivgui)
@@ -395,6 +409,8 @@ public:
         m_overviewWide = m_overviewTall = 0;
         m_overviewDirty = false;
         m_overviewRotateClockwise = false;
+        m_overviewZoomActive = false;
+        m_overviewCropX = m_overviewCropY = m_overviewCropW = m_overviewCropH = 0;
         m_overviewPath[0] = '\0';
     }
 
@@ -504,7 +520,7 @@ public:
     }
 
     void SetHudAvatar(int playerIndex, unsigned long long steamId,
-        const unsigned char* rgba, int wide, int tall)
+        int image, const unsigned char* rgba, int wide, int tall)
     {
         if (playerIndex <= 0 || playerIndex >= MAX_HUD_AVATARS || !rgba ||
             wide <= 0 || tall <= 0 || wide > MAX_HUD_AVATAR_SIDE ||
@@ -512,17 +528,16 @@ public:
             return;
 
         HudAvatar& avatar = m_hudAvatars[playerIndex];
-        const int bytes = wide * tall * 4;
-        if (avatar.valid && avatar.steamId == steamId && avatar.wide == wide &&
-            avatar.tall == tall && !memcmp(avatar.rgba, rgba, bytes))
+        if (avatar.valid && avatar.steamId == steamId && avatar.image == image)
             return;
 
         avatar.steamId = steamId;
+        avatar.image = image;
         avatar.wide = wide;
         avatar.tall = tall;
         avatar.valid = true;
         avatar.dirty = true;
-        memcpy(avatar.rgba, rgba, bytes);
+        memcpy(avatar.rgba, rgba, wide * tall * 4);
     }
 
     void DrawHudAvatar(int playerIndex, int x, int y, int size, int alpha)
@@ -547,7 +562,8 @@ public:
     }
 
     bool DrawHudOverview(const char* filename, bool rotateClockwise,
-        int x, int y, int wide, int tall, int alpha)
+        int x, int y, int wide, int tall, int alpha,
+        float u0 = 0.0f, float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f)
     {
         if (!m_surface || !m_hudVPanel || !filename || !filename[0] ||
             wide <= 0 || tall <= 0)
@@ -569,6 +585,8 @@ public:
             m_overviewPath[sizeof(m_overviewPath) - 1] = '\0';
             m_overviewRotateClockwise = rotateClockwise;
             m_overviewDirty = true;
+            m_overviewZoomActive = false;
+            m_overviewCropX = m_overviewCropY = m_overviewCropW = m_overviewCropH = 0;
         }
 
         m_hudOverviewDraw.x = x;
@@ -576,6 +594,10 @@ public:
         m_hudOverviewDraw.wide = wide;
         m_hudOverviewDraw.tall = tall;
         m_hudOverviewDraw.alpha = max(0, min(alpha, 255));
+        m_hudOverviewDraw.u0 = u0;
+        m_hudOverviewDraw.v0 = v0;
+        m_hudOverviewDraw.u1 = u1;
+        m_hudOverviewDraw.v1 = v1;
         m_hudOverviewDraw.active = true;
         m_panel->Repaint(m_hudVPanel);
         m_surface->Invalidate(m_hudVPanel);
@@ -607,7 +629,7 @@ public:
             return -1;
 
         wchar_t wideText[1024];
-        const int length = ConvertText(text, wideText, ARRAYSIZE(wideText));
+        const int length = CS16_VguiTextToWide(text, wideText, ARRAYSIZE(wideText));
         int textWide = 0, textTall = 0;
         m_surface->GetTextSize(m_hudFont, wideText, textWide, textTall);
 
@@ -662,7 +684,7 @@ public:
             return false;
 
         wchar_t wideText[1024];
-        ConvertText(text, wideText, ARRAYSIZE(wideText));
+        CS16_VguiTextToWide(text, wideText, ARRAYSIZE(wideText));
         m_surface->GetTextSize(m_hudFont, wideText, wide, tall);
         return true;
     }
@@ -686,14 +708,77 @@ public:
                 draw.x + draw.wide, draw.y + draw.tall);
             if (!m_overviewTexture)
                 m_overviewTexture = m_surface->CreateNewTextureID(false);
-            if (m_overviewDirty && m_overviewTexture)
-            {
-                m_surface->DrawSetTextureRGBA(m_overviewTexture,
-                    m_overviewPixels, m_overviewWide, m_overviewTall, 1, true);
-                m_overviewDirty = false;
-            }
             if (m_overviewTexture)
             {
+                const bool fullMap = draw.u0 <= 0.001f && draw.v0 <= 0.001f &&
+                    draw.u1 >= 0.999f && draw.v1 >= 0.999f;
+                if (fullMap)
+                {
+                    if (m_overviewDirty || m_overviewZoomActive)
+                    {
+                        m_surface->DrawSetTextureRGBA(m_overviewTexture,
+                            m_overviewPixels, m_overviewWide, m_overviewTall, 1, true);
+                        m_overviewDirty = false;
+                        m_overviewZoomActive = false;
+                    }
+                }
+                else
+                {
+                    const int px0 = max(0, min(m_overviewWide - 1,
+                        static_cast<int>(draw.u0 * m_overviewWide + 0.5f)));
+                    const int py0 = max(0, min(m_overviewTall - 1,
+                        static_cast<int>(draw.v0 * m_overviewTall + 0.5f)));
+                    const int px1 = max(px0 + 1, min(m_overviewWide,
+                        static_cast<int>(draw.u1 * m_overviewWide + 0.5f)));
+                    const int py1 = max(py0 + 1, min(m_overviewTall,
+                        static_cast<int>(draw.v1 * m_overviewTall + 0.5f)));
+                    const int cropW = px1 - px0;
+                    const int cropH = py1 - py0;
+                    if (m_overviewDirty || !m_overviewZoomActive ||
+                        px0 != m_overviewCropX || py0 != m_overviewCropY ||
+                        cropW != m_overviewCropW || cropH != m_overviewCropH)
+                    {
+                        const int dstSide = MAX_HUD_OVERVIEW_ZOOM_SIDE;
+                        for (int dy = 0; dy < dstSide; ++dy)
+                        {
+                            const float sy = static_cast<float>(py0) +
+                                (static_cast<float>(dy) + 0.5f) * static_cast<float>(cropH) / static_cast<float>(dstSide) - 0.5f;
+                            const int y0 = max(0, min(m_overviewTall - 1, static_cast<int>(floorf(sy))));
+                            const int y1 = min(m_overviewTall - 1, y0 + 1);
+                            const float fy = max(0.0f, min(1.0f, sy - static_cast<float>(y0)));
+                            for (int dx = 0; dx < dstSide; ++dx)
+                            {
+                                const float sx = static_cast<float>(px0) +
+                                    (static_cast<float>(dx) + 0.5f) * static_cast<float>(cropW) / static_cast<float>(dstSide) - 0.5f;
+                                const int x0 = max(0, min(m_overviewWide - 1, static_cast<int>(floorf(sx))));
+                                const int x1 = min(m_overviewWide - 1, x0 + 1);
+                                const float fx = max(0.0f, min(1.0f, sx - static_cast<float>(x0)));
+                                const unsigned char* p00 = m_overviewPixels + (y0 * m_overviewWide + x0) * 4;
+                                const unsigned char* p10 = m_overviewPixels + (y0 * m_overviewWide + x1) * 4;
+                                const unsigned char* p01 = m_overviewPixels + (y1 * m_overviewWide + x0) * 4;
+                                const unsigned char* p11 = m_overviewPixels + (y1 * m_overviewWide + x1) * 4;
+                                unsigned char* dst = m_overviewZoomPixels + (dy * dstSide + dx) * 4;
+                                const float w00 = (1.0f - fx) * (1.0f - fy);
+                                const float w10 = fx * (1.0f - fy);
+                                const float w01 = (1.0f - fx) * fy;
+                                const float w11 = fx * fy;
+                                for (int ch = 0; ch < 4; ++ch)
+                                {
+                                    const float val = p00[ch] * w00 + p10[ch] * w10 + p01[ch] * w01 + p11[ch] * w11;
+                                    dst[ch] = static_cast<unsigned char>(max(0, min(255, static_cast<int>(val + 0.5f))));
+                                }
+                            }
+                        }
+                        m_surface->DrawSetTextureRGBA(m_overviewTexture,
+                            m_overviewZoomPixels, dstSide, dstSide, 1, true);
+                        m_overviewCropX = px0;
+                        m_overviewCropY = py0;
+                        m_overviewCropW = cropW;
+                        m_overviewCropH = cropH;
+                        m_overviewZoomActive = true;
+                        m_overviewDirty = false;
+                    }
+                }
                 m_surface->DrawSetColor(255, 255, 255, draw.alpha);
                 m_surface->DrawSetTexture(m_overviewTexture);
                 m_surface->DrawTexturedRect(draw.x, draw.y,
@@ -779,7 +864,7 @@ public:
         {
             const HudTextDraw& draw = draws[i];
             wchar_t wide[512];
-            const int length = ConvertText(draw.text, wide, ARRAYSIZE(wide));
+            const int length = CS16_VguiTextToWide(draw.text, wide, ARRAYSIZE(wide));
             m_surface->DrawSetTextFont(m_hudFont);
             m_surface->DrawSetTextColor(draw.r, draw.g, draw.b, draw.a);
             m_surface->DrawSetTextPos(draw.x, draw.y);
@@ -796,62 +881,52 @@ public:
         switch (menuId)
         {
         case CS_MENU_TEAM:
-            SetTitle("SELECT A TEAM");
-            Add("1  TERRORIST FORCES", "jointeam 1\n", 0, 1);
-            Add("2  CT FORCES", "jointeam 2\n", 0, 2);
-            Add("3  VIP", "jointeam 3\n", 0, 3);
-            Add("5  AUTO-SELECT", "jointeam 5\n", 0, 5);
-            Add("6  SPECTATE", "jointeam 6\n", 0, 6);
+            Add("jointeam 1\n", 0, 1);
+            Add("jointeam 2\n", 0, 2);
+            Add("jointeam 3\n", 0, 3);
+            Add("jointeam 5\n", 0, 5);
+            Add("jointeam 6\n", 0, 6);
             break;
         case CS_MENU_CLASS_T:
-            SetTitle("CHOOSE A TERRORIST CLASS");
             AddClasses();
             break;
         case CS_MENU_CLASS_CT:
-            SetTitle("CHOOSE A COUNTER-TERRORIST CLASS");
             AddClasses();
             break;
         case CS_MENU_BUY:
-            SetTitle("BUY MENU");
-            Add("1  PISTOLS", NULL, CS_MENU_BUY_PISTOL, 1);
-            Add("2  SHOTGUNS", NULL, CS_MENU_BUY_SHOTGUN, 2);
-            Add("3  SMG", NULL, CS_MENU_BUY_SMG, 3);
-            Add("4  RIFLES", NULL, CS_MENU_BUY_RIFLE, 4);
-            Add("5  MACHINE GUNS", NULL, CS_MENU_BUY_MACHINEGUN, 5);
-            Add("6  PRIMARY AMMO", "primammo\n", 0, 6);
-            Add("7  SECONDARY AMMO", "secammo\n", 0, 7);
-            Add("8  EQUIPMENT", NULL, CS_MENU_BUY_EQUIPMENT, 8);
+            Add(NULL, CS_MENU_BUY_PISTOL, 1);
+            Add(NULL, CS_MENU_BUY_SHOTGUN, 2);
+            Add(NULL, CS_MENU_BUY_SMG, 3);
+            Add(NULL, CS_MENU_BUY_RIFLE, 4);
+            Add(NULL, CS_MENU_BUY_MACHINEGUN, 5);
+            Add("primammo\n", 0, 6);
+            Add("secammo\n", 0, 7);
+            Add(NULL, CS_MENU_BUY_EQUIPMENT, 8);
             // MainBuyMenu.res places Cancel before the two right-column
             // buttons, so keep the logical order identical to the resource.
-            Add("0  CANCEL", NULL, 0, 0);
-            Add("A  AUTO-BUY", "autobuy\n", 0, 'A');
-            Add("R  RE-BUY PREVIOUS", "rebuy\n", 0, 'R');
+            Add(NULL, 0, 0);
+            Add("autobuy\n", 0, 'A');
+            Add("rebuy\n", 0, 'R');
             break;
         case CS_MENU_BUY_PISTOL:
-            SetTitle("BUY PISTOLS");
             AddBuyList(m_team == CS_TEAM_CT ? g_pistolsCT : g_pistolsT,
                 m_team == CS_TEAM_CT ? Count(g_pistolsCT) : Count(g_pistolsT));
             break;
         case CS_MENU_BUY_SHOTGUN:
-            SetTitle("BUY SHOTGUNS");
             AddBuyList(g_shotguns, Count(g_shotguns));
             break;
         case CS_MENU_BUY_RIFLE:
-            SetTitle("BUY RIFLES");
             AddBuyList(m_team == CS_TEAM_CT ? g_riflesCT : g_riflesT,
                 m_team == CS_TEAM_CT ? Count(g_riflesCT) : Count(g_riflesT));
             break;
         case CS_MENU_BUY_SMG:
-            SetTitle("BUY SMG");
             AddBuyList(m_team == CS_TEAM_CT ? g_smgsCT : g_smgsT,
                 m_team == CS_TEAM_CT ? Count(g_smgsCT) : Count(g_smgsT));
             break;
         case CS_MENU_BUY_MACHINEGUN:
-            SetTitle("BUY MACHINE GUN");
             AddBuyList(g_machineGuns, Count(g_machineGuns));
             break;
         case CS_MENU_BUY_EQUIPMENT:
-            SetTitle("BUY EQUIPMENT");
             AddBuyList(m_team == CS_TEAM_CT ? g_equipmentCT : g_equipmentT,
                 m_team == CS_TEAM_CT ? Count(g_equipmentCT) : Count(g_equipmentT));
             break;
@@ -866,10 +941,23 @@ public:
         if (menuId != CS_MENU_SETTINGS)
         {
             if (menuId != CS_MENU_BUY)
-                Add("0  CANCEL", NULL, 0, 0);
-            LoadMenuResource(menuId);
+                Add(NULL, 0, 0);
+            if (!LoadMenuResource(menuId))
+            {
+                HideMenu();
+                return false;
+            }
             ConfigureInformationPanel(menuId);
             ApplyMenuRules(menuId);
+
+            bool hasChoice = false;
+            for (int index = 0; index < m_entryCount; ++index)
+                hasChoice |= m_entries[index].visible && m_entries[index].enabled;
+            if (!hasChoice)
+            {
+                HideMenu();
+                return false;
+            }
         }
         if (!wasVisible)
         {
@@ -923,16 +1011,20 @@ public:
 
     void SetLegacyCursorVisible(bool visible, bool scoreboard)
     {
+        const bool wasLegacy = m_legacyCursorVisible;
         const bool wasScoreboard = m_scoreboardCursor;
         m_legacyCursorVisible = visible && !m_visible;
         m_scoreboardCursor = m_legacyCursorVisible && scoreboard;
-        if (!m_vpanel || !m_panel || !m_surface)
+        if (!m_vpanel || !m_panel || !m_surface || m_visible)
             return;
 
-        if (!m_visible)
-            m_panel->SetMouseInputEnabled(m_vpanel, m_scoreboardCursor);
+        if (m_legacyCursorVisible == wasLegacy &&
+            m_scoreboardCursor == wasScoreboard)
+            return;
 
-        if (m_visible || m_legacyCursorVisible)
+        m_panel->SetMouseInputEnabled(m_vpanel, m_scoreboardCursor);
+
+        if (m_legacyCursorVisible)
         {
             m_panel->SetVisible(m_vpanel, true);
             if (m_scoreboardCursor && !wasScoreboard)
@@ -942,7 +1034,13 @@ public:
                 m_input->SetMouseFocus(m_vpanel);
             }
             m_surface->UnlockCursor();
-            m_surface->CalculateMouseVisible();
+            // CalculateMouseVisible only keeps the cursor unlocked when a
+            // visible VGUI2 popup has mouse input enabled. For VGUI1
+            // commandmenu, mouse input stays disabled on m_vpanel so VGUI1
+            // receives clicks, so calling CalculateMouseVisible here would
+            // re-lock and center the cursor.
+            if (m_scoreboardCursor)
+                m_surface->CalculateMouseVisible();
             m_surface->SetCursor(vgui2::dc_arrow);
         }
         else
@@ -1415,37 +1513,12 @@ private:
         }
     }
 
-    static int ConvertText(const char* text, wchar_t* wide, int capacity)
-    {
-        if (!wide || capacity <= 0)
-            return 0;
-        if (!text)
-            text = "";
-
-        int length = 0;
-        while (text[length] && length < capacity - 1)
-        {
-            const unsigned char ch = (unsigned char)text[length];
-            if (ch >= 0xc0)
-                wide[length] = 0x0410 + ch - 0xc0;
-            else if (ch == 0xa8)
-                wide[length] = 0x0401;
-            else if (ch == 0xb8)
-                wide[length] = 0x0451;
-            else
-                wide[length] = ch;
-            ++length;
-        }
-        wide[length] = 0;
-        return length;
-    }
-
     int TextWidth(const char* text, vgui2::HFont font) const
     {
         if (!m_surface || font == vgui2::INVALID_FONT)
             return 0;
         wchar_t wide[256];
-        ConvertText(text, wide, sizeof(wide) / sizeof(wide[0]));
+        CS16_VguiTextToWide(text, wide, sizeof(wide) / sizeof(wide[0]));
         int width = 0, height = 0;
         m_surface->GetTextSize(font, wide, width, height);
         return width;
@@ -1527,7 +1600,7 @@ private:
         if (!text || font == vgui2::INVALID_FONT)
             return;
         wchar_t wide[512];
-        const int length = ConvertText(text, wide,
+        const int length = CS16_VguiTextToWide(text, wide,
             sizeof(wide) / sizeof(wide[0]));
 
         m_surface->DrawSetTextFont(font);
@@ -1700,7 +1773,6 @@ private:
         *output = '\0';
     }
 
-    void SetTitle(const char* title) { CopyText(m_title, sizeof(m_title), title); }
 
     static const char* PreviewImageName(const char* fieldName)
     {
@@ -1763,12 +1835,12 @@ private:
         m_infoText[0] = '\0';
     }
 
-    void Add(const char* label, const char* command, int targetMenu, int key)
+    void Add(const char* command, int targetMenu, int key)
     {
         if (m_entryCount >= MAX_MENU_ENTRIES)
             return;
         MenuEntry& entry = m_entries[m_entryCount++];
-        CopyText(entry.label, sizeof(entry.label), label);
+        entry.label[0] = '\0';
         entry.buyLabel[0] = '\0';
         entry.fieldName[0] = '\0';
         entry.previewPath[0] = '\0';
@@ -1779,31 +1851,26 @@ private:
         entry.y = 60 + (m_entryCount - 1) * 30;
         entry.wide = 604;
         entry.tall = 30;
-        entry.visible = true;
-        entry.enabled = true;
+        entry.visible = false;
+        entry.enabled = false;
         m_rootTall = 88 + m_entryCount * 30;
     }
 
     void AddClasses()
     {
-        static const char* labels[] =
-        {
-            "1  CLASS 1", "2  CLASS 2", "3  CLASS 3",
-            "4  CLASS 4", "5  AUTO-SELECT", "6  CLASS 6"
-        };
         static const char* commands[] =
         {
             "joinclass 1\n", "joinclass 2\n", "joinclass 3\n",
             "joinclass 4\n", "joinclass 5\n", "joinclass 6\n"
         };
         for (int i = 0; i < 6; ++i)
-            Add(labels[i], commands[i], 0, i + 1);
+            Add(commands[i], 0, i + 1);
     }
 
     void AddBuyList(const BuyEntry* entries, int count)
     {
         for (int i = 0; i < count; ++i)
-            Add(entries[i].label, entries[i].command, 0, i + 1);
+            Add(entries[i].command, 0, i + 1);
     }
 
     const char* ResourceForMenu(int menuId) const
@@ -1933,16 +2000,10 @@ private:
                     entry.wide = control.wide;
                     entry.tall = control.tall;
                 }
-                entry.visible = control.visible != 0;
+                CS16VGUI_LocalizeResourceText(control.labelText, entry.label, sizeof(entry.label));
+                RemoveAccelerators(entry.label);
+                entry.visible = control.visible != 0 && entry.label[0] && entry.label[0] != '#';
                 entry.enabled = control.enabled != 0;
-                if (control.labelText[0])
-                {
-                    char localized[128];
-                    CS16VGUI_LocalizeResourceText(control.labelText, localized,
-                        sizeof(localized));
-                    RemoveAccelerators(localized);
-                    CopyText(entry.label, sizeof(entry.label), localized);
-                }
                 continue;
             }
 
@@ -1961,7 +2022,8 @@ private:
                     char localized[128];
                     CS16VGUI_LocalizeResourceText(control.labelText, localized,
                         sizeof(localized));
-                    SetTitle(localized);
+                    if (localized[0] && localized[0] != '#')
+                        CopyText(m_title, sizeof(m_title), localized);
                 }
                 hasTitle = true;
                 continue;
@@ -1970,10 +2032,13 @@ private:
             if (!_stricmp(control.controlName, "Label") && control.visible &&
                 control.labelText[0] && m_resourceLabelCount < MAX_RESOURCE_LABELS)
             {
-                ResourceLabel& label = m_resourceLabels[m_resourceLabelCount++];
+                ResourceLabel& label = m_resourceLabels[m_resourceLabelCount];
                 CS16VGUI_LocalizeResourceText(control.labelText, label.text,
                     sizeof(label.text));
                 RemoveAccelerators(label.text);
+                if (!label.text[0] || label.text[0] == '#')
+                    continue;
+                ++m_resourceLabelCount;
                 label.x = m_layoutOffsetX + control.xpos;
                 label.y = m_layoutOffsetY + control.ypos;
                 label.wide = control.wide;
@@ -2555,9 +2620,13 @@ private:
     int m_overviewWide, m_overviewTall;
     bool m_overviewDirty;
     bool m_overviewRotateClockwise;
+    bool m_overviewZoomActive;
+    int m_overviewCropX, m_overviewCropY, m_overviewCropW, m_overviewCropH;
     char m_overviewPath[256];
     unsigned char m_overviewPixels[MAX_HUD_OVERVIEW_SIDE *
         MAX_HUD_OVERVIEW_SIDE * 4];
+    unsigned char m_overviewZoomPixels[MAX_HUD_OVERVIEW_ZOOM_SIDE *
+        MAX_HUD_OVERVIEW_ZOOM_SIDE * 4];
     MenuEntry m_entries[MAX_MENU_ENTRIES];
 };
 
@@ -2640,10 +2709,10 @@ public:
         return m_viewport.QueueScoreboardRect(x, y, wide, tall, r, g, b, a);
     }
     void SetHudAvatar(int playerIndex, unsigned long long steamId,
-        const unsigned char* rgba, int wide, int tall)
+        int image, const unsigned char* rgba, int wide, int tall)
     {
         if (IsReady())
-            m_viewport.SetHudAvatar(playerIndex, steamId, rgba, wide, tall);
+            m_viewport.SetHudAvatar(playerIndex, steamId, image, rgba, wide, tall);
     }
     void DrawHudAvatar(int playerIndex, int x, int y, int size, int alpha)
     {
@@ -2651,10 +2720,11 @@ public:
             m_viewport.DrawHudAvatar(playerIndex, x, y, size, alpha);
     }
     bool DrawHudOverview(const char* filename, bool rotateClockwise,
-        int x, int y, int wide, int tall, int alpha)
+        int x, int y, int wide, int tall, int alpha,
+        float u0 = 0.0f, float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f)
     {
         return IsReady() && m_viewport.DrawHudOverview(filename,
-            rotateClockwise, x, y, wide, tall, alpha);
+            rotateClockwise, x, y, wide, tall, alpha, u0, v0, u1, v1);
     }
     void DrawHudRect(int x, int y, int wide, int tall,
         int r, int g, int b, int a, bool overlay = false)
@@ -2778,9 +2848,9 @@ extern "C" int CS16VGUI2_QueueScoreboardRect(int x, int y, int wide, int tall, i
 }
 
 extern "C" void CS16VGUI2_SetHudAvatar(int playerIndex,
-    unsigned long long steamId, const unsigned char* rgba, int wide, int tall)
+    unsigned long long steamId, int image, const unsigned char* rgba, int wide, int tall)
 {
-    g_clientVGUI.SetHudAvatar(playerIndex, steamId, rgba, wide, tall);
+    g_clientVGUI.SetHudAvatar(playerIndex, steamId, image, rgba, wide, tall);
 }
 
 extern "C" void CS16VGUI2_DrawHudAvatar(int playerIndex,
@@ -2794,6 +2864,15 @@ extern "C" int CS16VGUI2_DrawHudOverview(const char* filename,
 {
     return g_clientVGUI.DrawHudOverview(filename, rotateClockwise != 0,
         x, y, wide, tall, alpha)
+        ? 1 : 0;
+}
+
+extern "C" int CS16VGUI2_DrawHudOverviewRegion(const char* filename,
+    int rotateClockwise, int x, int y, int wide, int tall, int alpha,
+    float u0, float v0, float u1, float v1)
+{
+    return g_clientVGUI.DrawHudOverview(filename, rotateClockwise != 0,
+        x, y, wide, tall, alpha, u0, v0, u1, v1)
         ? 1 : 0;
 }
 
