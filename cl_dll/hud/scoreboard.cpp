@@ -19,6 +19,7 @@
 //
 
 #include "hud.h"
+#include "ui/common/cs_localize.h"
 #include "cl_util.h"
 #include "parsemsg.h"
 #include "triangleapi.h"
@@ -313,6 +314,12 @@ int CHudScoreboard :: PlayerAtCursor( int x, int y ) const
 	return 0;
 }
 
+static void PrintScoreboardStatus(const char* token)
+{
+	char legacy[256];
+	gEngfuncs.pfnCenterPrint(CS16_LegacyHudText(CS16_Localize(token), legacy, sizeof(legacy)));
+}
+
 void CHudScoreboard :: PlayerMenuClick( int x, int y, bool rightButton )
 {
 	if ( !m_playerMenuMode )
@@ -341,21 +348,21 @@ void CHudScoreboard :: PlayerMenuClick( int x, int y, bool rightButton )
 					const unsigned long long steamId = m_selectedSteamId;
 					UserCmd_HideScores();
 					if ( !CS16Steam_OpenProfile( steamId ) )
-						gEngfuncs.pfnCenterPrint( "Could not open Steam profile" );
+						PrintScoreboardStatus( "#CS16_Scoreboard_OpenProfileFailed" );
 				}
 				else if ( action == ActionCopyProfileLink )
 				{
 					const bool copied = CS16Steam_CopyProfileLink( m_selectedSteamId );
 					m_selectedPlayer = 0;
 					m_menuActionCount = 0;
-					gEngfuncs.pfnCenterPrint( copied ? "Steam profile link copied" : "Could not copy profile link" );
+					PrintScoreboardStatus( copied ? "#CS16_Scoreboard_LinkCopied" : "#CS16_Scoreboard_CopyLinkFailed" );
 				}
 				else if ( action == ActionCopySteamId )
 				{
 					const bool copied = CS16Steam_CopySteamId( m_selectedSteamId );
 					m_selectedPlayer = 0;
 					m_menuActionCount = 0;
-					gEngfuncs.pfnCenterPrint( copied ? "SteamID copied" : "Could not copy SteamID" );
+					PrintScoreboardStatus( copied ? "#CS16_Scoreboard_IdCopied" : "#CS16_Scoreboard_CopyIdFailed" );
 				}
 				else if ( action == ActionToggleVoiceMute )
 				{
@@ -367,18 +374,18 @@ void CHudScoreboard :: PlayerMenuClick( int x, int y, bool rightButton )
 					const bool chatMuted = voice && voice->IsChatMuteEnabled();
 					m_selectedPlayer = 0;
 					m_menuActionCount = 0;
-					gEngfuncs.pfnCenterPrint( applied
+					PrintScoreboardStatus( applied
 						? ( chatMuted
-							? ( mute ? "Player muted" : "Player unmuted" )
-							: ( mute ? "Player voice muted" : "Player voice unmuted" ) )
-						: "Could not change mute" );
+							? ( mute ? "#CS16_Scoreboard_PlayerMuted" : "#CS16_Scoreboard_PlayerUnmuted" )
+							: ( mute ? "#CS16_Scoreboard_VoiceMuted" : "#CS16_Scoreboard_VoiceUnmuted" ) )
+						: "#CS16_Scoreboard_MuteFailed" );
 				}
 				else if ( action == ActionSpectatePlayer )
 				{
 					const int target = m_selectedPlayer;
 					UserCmd_HideScores();
 					if ( !gHUD.m_Spectator.SpectatePlayer( target ) )
-						gEngfuncs.pfnCenterPrint( "Could not spectate player" );
+						PrintScoreboardStatus( "#CS16_Scoreboard_SpectateFailed" );
 				}
 			}
 			return;
@@ -397,7 +404,7 @@ void CHudScoreboard :: PlayerMenuClick( int x, int y, bool rightButton )
 		{
 			const bool mute = !voice->IsAllVoiceMuted();
 			voice->SetMuteAllVoice( mute );
-			gEngfuncs.pfnCenterPrint( mute ? "All players muted" : "All players unmuted" );
+			PrintScoreboardStatus( mute ? "#CS16_Scoreboard_AllMuted" : "#CS16_Scoreboard_AllUnmuted" );
 		}
 		return;
 	}
@@ -408,7 +415,7 @@ void CHudScoreboard :: PlayerMenuClick( int x, int y, bool rightButton )
 		{
 			const bool mute = !voice->IsEnemyVoiceMuted();
 			voice->SetEnemyVoiceMuted( mute );
-			gEngfuncs.pfnCenterPrint( mute ? "Enemy team muted" : "Enemy team unmuted" );
+			PrintScoreboardStatus( mute ? "#CS16_Scoreboard_EnemiesMuted" : "#CS16_Scoreboard_EnemiesUnmuted" );
 		}
 		return;
 	}
@@ -467,13 +474,16 @@ void CHudScoreboard :: DrawScoreboardToolbar()
 
 	const bool allMuted = voice->IsAllVoiceMuted();
 	const bool enemiesMuted = voice->IsEnemyVoiceMuted();
-	const char* const muteAllLabel = allMuted ? "Unmute all" : "Mute all";
-	const char* const muteEnemiesLabel = enemiesMuted ? "Unmute enemies" : "Mute enemies";
+	const char* const muteAllLabel = CS16_Localize(allMuted ? "#CS16_Scoreboard_UnmuteAll" : "#CS16_Scoreboard_MuteAll");
+	const char* const muteEnemiesLabel = CS16_Localize(enemiesMuted ? "#CS16_Scoreboard_UnmuteEnemies" : "#CS16_Scoreboard_MuteEnemies");
 
 	int allTextW = 0, allTextH = 0;
 	int enemiesTextW = 0, enemiesTextH = 0;
-	if ( !CS16VGUI2_GetHudStringSize( muteAllLabel, &allTextW, &allTextH ) ||
-		!CS16VGUI2_GetHudStringSize( muteEnemiesLabel, &enemiesTextW, &enemiesTextH ) )
+	char allDisplay[128], enemiesDisplay[128];
+	if ( !CS16VGUI2_GetHudStringSize( CS16_LegacyHudText( muteAllLabel, allDisplay, sizeof(allDisplay) ),
+			&allTextW, &allTextH ) ||
+		!CS16VGUI2_GetHudStringSize( CS16_LegacyHudText( muteEnemiesLabel, enemiesDisplay, sizeof(enemiesDisplay) ),
+			&enemiesTextW, &enemiesTextH ) )
 		return;
 
 	const int padX = 8;
@@ -556,11 +566,11 @@ void CHudScoreboard :: DrawPlayerMenu()
 	if ( m_selectedHasSteamProfile )
 	{
 		m_menuActions[count] = ActionOpenSteamProfile;
-		labels[count++] = "Open Steam profile";
+		labels[count++] = CS16_Localize("#CS16_Scoreboard_OpenProfile");
 		m_menuActions[count] = ActionCopyProfileLink;
-		labels[count++] = "Copy profile link";
+		labels[count++] = CS16_Localize("#CS16_Scoreboard_CopyLink");
 		m_menuActions[count] = ActionCopySteamId;
-		labels[count++] = "Copy SteamID";
+		labels[count++] = CS16_Localize("#CS16_Scoreboard_CopyId");
 	}
 	if ( m_selectedCanMuteVoice )
 	{
@@ -568,14 +578,14 @@ void CHudScoreboard :: DrawPlayerMenu()
 		const bool muted = voice && voice->IsPlayerIndividuallyBlocked( m_selectedPlayer );
 		const bool chatMuted = voice && voice->IsChatMuteEnabled();
 		m_menuActions[count] = ActionToggleVoiceMute;
-		labels[count++] = chatMuted
-			? ( muted ? "Unmute player" : "Mute player" )
-			: ( muted ? "Unmute voice" : "Mute voice" );
+		labels[count++] = CS16_Localize(chatMuted
+			? ( muted ? "#CS16_Scoreboard_UnmutePlayer" : "#CS16_Scoreboard_MutePlayer" )
+			: ( muted ? "#CS16_Scoreboard_UnmuteVoice" : "#CS16_Scoreboard_MuteVoice" ));
 	}
 	if ( m_selectedCanSpectate )
 	{
 		m_menuActions[count] = ActionSpectatePlayer;
-		labels[count++] = "Spectate player";
+		labels[count++] = CS16_Localize("#CS16_Scoreboard_Spectate");
 	}
 	m_menuActionCount = count;
 	if ( count <= 0 )
@@ -588,13 +598,16 @@ void CHudScoreboard :: DrawPlayerMenu()
 	int maxContentWidth = 0;
 	int textHeight = 0;
 	int nameWidth = 0;
-	if ( CS16VGUI2_GetHudStringSize( player.name, &nameWidth, &textHeight ) )
+	char display[256];
+	if ( CS16VGUI2_GetHudStringSize( CS16_LegacyHudText( player.name, display, sizeof(display) ),
+		&nameWidth, &textHeight ) )
 		maxContentWidth = min( nameWidth, 220 );
 	for ( int i = 0; i < count; ++i )
 	{
 		int itemWidth = 0;
 		int itemHeight = 0;
-		if ( !CS16VGUI2_GetHudStringSize( labels[i], &itemWidth, &itemHeight ) )
+		if ( !CS16VGUI2_GetHudStringSize( CS16_LegacyHudText( labels[i], display, sizeof(display) ),
+			&itemWidth, &itemHeight ) )
 			return;
 		maxContentWidth = max( maxContentWidth, itemWidth );
 		textHeight = max( textHeight, itemHeight );
@@ -1038,7 +1051,7 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 		int nameEnd = NAME_POS_END();
 		if ( isMuted )
 		{
-			const char* const mutedLabel = "Muted";
+			const char* const mutedLabel = CS16_Localize("#CS16_Scoreboard_Muted");
 			const int mutedWidth = DrawUtils::HudStringLen( mutedLabel );
 			if ( mutedWidth > 0 && nameEnd - nameX > mutedWidth + 32 )
 			{

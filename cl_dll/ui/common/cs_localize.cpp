@@ -6,6 +6,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <set>
+#include <string>
+#include <vector>
+
 #if defined(_WIN32)
 #include <windows.h>
 #endif
@@ -25,6 +30,42 @@ int g_entryCapacity = 0;
 bool g_initialized = false;
 int g_loadAttempts = 0;
 int g_filesLoaded = 0;
+cvar_t* g_clientUiLanguage = NULL;
+char g_loadedUiLanguage[49];
+bool g_clientUiFilesLoaded = false;
+
+struct ClientUiEntry
+{
+    std::string key;
+    const char* value;
+};
+
+std::vector<ClientUiEntry> g_clientUiEntries;
+// Callers can keep the returned pointers across reloads and language switches.
+// Reusing identical text avoids retaining additional copies on each switch.
+std::set<std::string> g_clientUiText;
+
+bool IsClientUiToken(const char* key)
+{
+    return !strnicmp(key, "CS16_", 5);
+}
+
+ClientUiEntry* FindClientUiEntry(const char* key)
+{
+    for (auto& entry : g_clientUiEntries)
+        if (!stricmp(key, entry.key.c_str()))
+            return &entry;
+    return NULL;
+}
+
+void InsertClientUiEntry(const char* key, const char* value)
+{
+    const char* stored = g_clientUiText.emplace(value).first->c_str();
+    if (ClientUiEntry* entry = FindClientUiEntry(key))
+        entry->value = stored;
+    else
+        g_clientUiEntries.push_back({key, stored});
+}
 
 // What each resource file contributed, so a missing or unreadable one can be
 // told apart from one that parsed but came up short.
@@ -38,21 +79,24 @@ struct LoadRecord
 
 LoadRecord g_loadLog[8];
 int g_loadLogCount = 0;
+LoadRecord g_uiLoadLog[2];
+int g_uiLoadLogCount = 0;
 
-void RecordLoad(const char* fileName, int bytes, int entries, bool opened)
+void RecordLoad(const char* fileName, int bytes, int entries, bool opened, bool clientUi)
 {
-    if (g_loadLogCount >= (int)(sizeof(g_loadLog) / sizeof(g_loadLog[0])))
+    int& count = clientUi ? g_uiLoadLogCount : g_loadLogCount;
+    const int capacity = clientUi ? ARRAYSIZE(g_uiLoadLog) : ARRAYSIZE(g_loadLog);
+    if (count >= capacity)
         return;
 
-    LoadRecord& record = g_loadLog[g_loadLogCount++];
+    LoadRecord& record = (clientUi ? g_uiLoadLog : g_loadLog)[count++];
     strncpy(record.fileName, fileName, sizeof(record.fileName));
-    record.fileName[sizeof(record.fileName) - 1] = 0;
+    record.fileName[sizeof(record.fileName) - 1] = '\0';
     record.bytes = bytes;
     record.entries = entries;
     record.opened = opened;
 }
 bool g_commandsRegistered = false;
-cvar_t* g_clientUiLanguage = NULL;
 
 // Resource files only become readable once the engine has mounted the game
 // directory, and the first lookup can happen before that. Give the loader a
@@ -310,13 +354,17 @@ const char* NextQuotedString(const char* cursor, char* output, size_t outputSize
     return cursor;
 }
 
-int ParseResource(const byte* source, int length)
+enum class LocalizationSource
 {
-    char* text = ConvertResourceToUtf8(source, length);
-    if (!text)
-        return 0;
+    GameFile,
+    ClientFile,
+    EmbeddedEnglish
+};
 
+int ParseResourceTokens(const char* text, LocalizationSource source)
+{
     int inserted = 0;
+    const bool clientUi = source != LocalizationSource::GameFile;
 
     static char token[1024];
     static char value[4096];
@@ -340,35 +388,47 @@ int ParseResource(const byte* source, int length)
             if (!cursor)
                 break;
 
-            InsertEntry(token, value, true);
+            if (clientUi && !IsClientUiToken(token))
+                continue;
+            if (source == LocalizationSource::EmbeddedEnglish &&
+                strnicmp(token, "CS16_Setting_", 13) &&
+                strnicmp(token, "CS16_Scoreboard_", 16))
+                continue;
+            if (clientUi)
+                InsertClientUiEntry(token, value);
+            else
+                InsertEntry(token, value, true);
             ++inserted;
         }
     }
 
-    free(text);
     return inserted;
 }
 
-int LoadResource(const char* baseName, const char* language, const char* extension = "txt")
+int LoadResource(const char* baseName, const char* language, bool clientUi = false)
 {
     if (!baseName || !language || !gEngfuncs.COM_LoadFile ||
         !gEngfuncs.COM_FreeFile)
         return 0;
 
     char fileName[128];
-    snprintf(fileName, sizeof(fileName), "resource/%s_%s.%s", baseName, language, extension);
+    snprintf(fileName, sizeof(fileName), "resource/%s_%s.%s", baseName, language,
+        clientUi ? "res" : "txt");
 
     int length = 0;
     byte* source = gEngfuncs.COM_LoadFile(fileName, 5, &length);
     if (!source)
     {
-        RecordLoad(fileName, 0, 0, false);
+        RecordLoad(fileName, 0, 0, false, clientUi);
         return 0;
     }
 
-    const int inserted = ParseResource(source, length);
+    char* text = ConvertResourceToUtf8(source, length);
     gEngfuncs.COM_FreeFile(source);
-    RecordLoad(fileName, length, inserted, true);
+    const int inserted = text ? ParseResourceTokens(text,
+        clientUi ? LocalizationSource::ClientFile : LocalizationSource::GameFile) : 0;
+    free(text);
+    RecordLoad(fileName, length, inserted, true, clientUi);
     return inserted;
 }
 
@@ -378,33 +438,80 @@ void LoadEmbeddedClientEnglish()
     HMODULE module = NULL;
     if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            reinterpret_cast<LPCSTR>(&g_initialized), &module))
+            reinterpret_cast<LPCSTR>(&g_clientUiLanguage), &module))
         return;
 
     const HRSRC resource = FindResource(module, TEXT("CS16_CLIENT_ENGLISH"), RT_RCDATA);
     if (!resource)
         return;
+    const HGLOBAL data = ::LoadResource(module, resource);
+    if (!data)
+        return;
 
-    const HGLOBAL handle = ::LoadResource(module, resource);
-    const byte* data = handle ? static_cast<const byte*>(LockResource(handle)) : NULL;
-    const DWORD size = SizeofResource(module, resource);
-    if (data && size > 0)
-        ParseResource(data, static_cast<int>(size));
+    const auto* bytes = static_cast<const byte*>(LockResource(data));
+    const int size = static_cast<int>(SizeofResource(module, resource));
+    if (char* text = ConvertResourceToUtf8(bytes, size))
+    {
+        ParseResourceTokens(text, LocalizationSource::EmbeddedEnglish);
+        free(text);
+    }
 #endif
 }
 
 bool IsSafeLanguageName(const char* language)
 {
-    if (!language || !language[0])
+    if (!language || !language[0] ||
+        strnlen(language, sizeof(g_loadedUiLanguage)) == sizeof(g_loadedUiLanguage))
         return false;
 
     for (const unsigned char* p = (const unsigned char*)language; *p; ++p)
     {
-        if (!isalnum(*p) && *p != '_' && *p != '-')
+        if (!(*p >= 'a' && *p <= 'z') && !(*p >= 'A' && *p <= 'Z') &&
+            !(*p >= '0' && *p <= '9') && *p != '_' && *p != '-')
             return false;
     }
 
     return true;
+}
+
+const char* EngineLanguage()
+{
+    static const char* names[] = {"cl_language", "language", "ui_language"};
+    for (const char* name : names)
+    {
+        const cvar_t* cvar = gEngfuncs.pfnGetCvarPointer ? gEngfuncs.pfnGetCvarPointer(name) : NULL;
+        if (cvar && IsSafeLanguageName(cvar->string) && stricmp(cvar->string, "english"))
+            return cvar->string;
+    }
+    return "english";
+}
+
+void LoadClientUiResources()
+{
+    const char* language = g_clientUiLanguage ? g_clientUiLanguage->string : NULL;
+    if (!IsSafeLanguageName(language) || !stricmp(language, "auto"))
+        language = EngineLanguage();
+    if (!stricmp(language, "ru") || !stricmp(language, "ru_ru") || !stricmp(language, "ru-ru"))
+        language = "russian";
+    else if (!stricmp(language, "en") || !stricmp(language, "en_us") || !stricmp(language, "en-us"))
+        language = "english";
+    if (!stricmp(language, g_loadedUiLanguage))
+        return;
+
+    size_t length = 0;
+    while (language[length])
+    {
+        g_loadedUiLanguage[length] = static_cast<char>(tolower(static_cast<unsigned char>(language[length])));
+        ++length;
+    }
+    g_loadedUiLanguage[length] = '\0';
+    g_clientUiEntries.clear();
+    g_uiLoadLogCount = 0;
+    LoadEmbeddedClientEnglish();
+    int loaded = LoadResource("cs16_client", "english", true);
+    if (strcmp(g_loadedUiLanguage, "english"))
+        loaded += LoadResource("cs16_client", g_loadedUiLanguage, true);
+    g_clientUiFilesLoaded = loaded > 0;
 }
 
 void AddFallbackMessages()
@@ -781,36 +888,12 @@ void InitializeLocalization()
     loaded += LoadResource("valve", "english");
     loaded += LoadResource("cstrike", "english");
 
-    const char* language = NULL;
-    static const char* languageCvars[] = { "cl_language", "language", "ui_language" };
-    for (int i = 0; i < (int)(sizeof(languageCvars) / sizeof(languageCvars[0])); ++i)
-    {
-        cvar_t* cvar = gEngfuncs.pfnGetCvarPointer
-            ? gEngfuncs.pfnGetCvarPointer(languageCvars[i])
-            : NULL;
-        if (cvar && IsSafeLanguageName(cvar->string) && stricmp(cvar->string, "english"))
-        {
-            language = cvar->string;
-            break;
-        }
-    }
-
-    if (language)
+    const char* language = EngineLanguage();
+    if (stricmp(language, "english"))
     {
         loaded += LoadResource("valve", language);
         loaded += LoadResource("cstrike", language);
     }
-
-    LoadEmbeddedClientEnglish();
-    loaded += LoadResource("cs16_client", "english", "res");
-
-    const char* uiLanguage = g_clientUiLanguage ? g_clientUiLanguage->string : NULL;
-    if (!IsSafeLanguageName(uiLanguage) || !stricmp(uiLanguage, "auto"))
-        uiLanguage = language;
-    if (uiLanguage && (!stricmp(uiLanguage, "ru") || !stricmp(uiLanguage, "ru-ru") || !stricmp(uiLanguage, "ru_ru")))
-        uiLanguage = "russian";
-    if (uiLanguage && stricmp(uiLanguage, "english") && stricmp(uiLanguage, "en"))
-        loaded += LoadResource("cs16_client", uiLanguage, "res");
 
     AddFallbackMessages();
 
@@ -821,20 +904,29 @@ void InitializeLocalization()
     }
 }
 
+void PrintLoadLog(const LoadRecord* log, int count)
+{
+    for (int i = 0; i < count; ++i)
+    {
+        gEngfuncs.Con_Printf("  %-34s %s bytes=%d entries=%d\n",
+            log[i].fileName,
+            log[i].opened ? "read   " : "MISSING",
+            log[i].bytes, log[i].entries);
+    }
+}
+
 void LocalizeStatus_f()
 {
     InitializeLocalization();
+    LoadClientUiResources();
 
     gEngfuncs.Con_Printf("localization: %d strings, %d resource set(s) loaded, "
         "%d load attempt(s)\n", g_entryCount, g_filesLoaded, g_loadAttempts);
 
-    for (int i = 0; i < g_loadLogCount; ++i)
-    {
-        gEngfuncs.Con_Printf("  %-34s %s bytes=%d entries=%d\n",
-            g_loadLog[i].fileName,
-            g_loadLog[i].opened ? "read   " : "MISSING",
-            g_loadLog[i].bytes, g_loadLog[i].entries);
-    }
+    PrintLoadLog(g_loadLog, g_loadLogCount);
+    gEngfuncs.Con_Printf("client UI language: %s (%d strings)\n",
+        g_loadedUiLanguage, static_cast<int>(g_clientUiEntries.size()));
+    PrintLoadLog(g_uiLoadLog, g_uiLoadLogCount);
 
     if (gEngfuncs.Cmd_Argc() > 1)
     {
@@ -854,6 +946,8 @@ void LocalizeReload_f()
     g_loadAttempts = 0;
     g_loadLogCount = 0;
     InitializeLocalization();
+    g_loadedUiLanguage[0] = '\0';
+    LoadClientUiResources();
 
     gEngfuncs.Con_Printf("localization reloaded: %d strings, "
         "%d resource set(s)\n", g_entryCount, g_filesLoaded);
@@ -867,6 +961,17 @@ const char* ResolveToken(const char* token, int depth)
     InitializeLocalization();
 
     const char* key = token[0] == '#' ? token + 1 : token;
+    if (IsClientUiToken(key))
+    {
+        LoadClientUiResources();
+        if (const ClientUiEntry* entry = FindClientUiEntry(key))
+        {
+            const char* value = entry->value;
+            if (value[0] == '#' && value[1] && stricmp(value + 1, key))
+                return ResolveToken(value, depth + 1);
+            return value;
+        }
+    }
     int index = FindEntry(key);
     if (index >= 0 && !g_entries[index].fallback)
     {
@@ -924,6 +1029,11 @@ void CS16_LocalizeRegisterCommands(void)
 
 void CS16_LocalizeRetryIfEmpty(void)
 {
+    if (!g_clientUiFilesLoaded)
+    {
+        g_loadedUiLanguage[0] = '\0';
+        LoadClientUiResources();
+    }
     if (g_filesLoaded > 0)
         return;
 
@@ -934,6 +1044,51 @@ void CS16_LocalizeRetryIfEmpty(void)
 const char* CS16_Localize(const char* token)
 {
     return ResolveToken(token, 0);
+}
+
+int CS16_VguiTextToWide(const char* text, wchar_t* output, int capacity, bool utf8)
+{
+    if (!output || capacity <= 0)
+        return 0;
+    if (!text)
+        text = "";
+
+#if defined(_WIN32)
+    if (utf8)
+    {
+        const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, output, capacity);
+        if (length > 0)
+            return length - 1;
+        if (GetLastError() == ERROR_INSUFFICIENT_BUFFER)
+        {
+            int bytes = capacity - 1;
+            while (bytes > 0 && (static_cast<unsigned char>(text[bytes]) & 0xc0) == 0x80)
+                --bytes;
+            const int written = bytes
+                ? MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, bytes, output, capacity - 1)
+                : 0;
+            output[written] = '\0';
+            return written;
+        }
+    }
+#endif
+
+    int length = 0;
+    while (text[length] && length < capacity - 1)
+    {
+        const unsigned char ch = static_cast<unsigned char>(text[length]);
+        if (ch >= 0xc0)
+            output[length] = 0x0410 + ch - 0xc0;
+        else if (ch == 0xa8)
+            output[length] = 0x0401;
+        else if (ch == 0xb8)
+            output[length] = 0x0451;
+        else
+            output[length] = ch;
+        ++length;
+    }
+    output[length] = 0;
+    return length;
 }
 
 size_t CS16_LocalizeFormat(char* dst, size_t dstSize, const char* format,

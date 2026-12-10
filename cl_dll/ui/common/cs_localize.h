@@ -5,6 +5,7 @@
 #include <stddef.h>
 
 const char* CS16_Localize(const char* token);
+int CS16_VguiTextToWide(const char* text, wchar_t* output, int capacity, bool utf8 = false);
 size_t CS16_LocalizeFormat(char* dst, size_t dstSize, const char* format,
     const char* const* arguments, int argumentCount);
 
