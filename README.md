@@ -105,6 +105,8 @@ Half-Life\cstrike\cl_dlls\client.dll
 
 Confirm replacement when Windows asks.
 
+Copy the included `resource/cs16_client_*.res` files to `Half-Life/cstrike/resource`.
+
 Do not copy `vgui.dll`, `vgui2.dll`, or `SDL2.dll` from Xash3D. This client uses
 the versions shipped with the Steam installation.
 
@@ -254,8 +256,23 @@ After a successful build and verification:
 1. Close Counter-Strike.
 2. Back up `Half-Life\cstrike\cl_dlls\client.dll`.
 3. Copy `build\Release\client.dll` over the game's client DLL.
-4. Launch with `-insecure -dev -console`.
-5. Test locally with `map de_dust2`.
+4. Copy `build\Release\resource\cs16_client_*.res` into `Half-Life\cstrike\resource`.
+5. Launch with `-insecure -dev -console`.
+6. Test locally with `map de_dust2`.
+
+### Add a client UI translation
+
+Copy `cs16_client_english.res` in `cstrike/resource` to `cs16_client_<language>.res`,
+for example `cs16_client_french.res`. Edit the quoted text on the right inside
+the `Tokens` block, keep the token names, and save the file as UTF-8. Use
+lowercase letters, digits, underscores or hyphens in the filename's language code.
+
+Select it in the console with `cs_ui_language french`. Untranslated settings
+and scoreboard labels use the English file, with built-in English available
+when that file or a label is missing. Run `cs_localize_reload` after editing a file and reopen
+the menu. Restart the game to refresh labels cached by legacy VGUI1 panels.
+Use `cs_localize_status #CS16_Setting_Title` to check which files were read
+and what a token resolves to. `cs_ui_language auto` follows the game language.
 
 ## Useful console commands
 
@@ -270,19 +287,22 @@ cs_vgui_reload_commandmenu   // reload commandmenu.txt
 inspect                      // play the current weapon model's inspect sequence, if present
 +lookatweapon                // CS2-style alias for weapon inspect
 cl_viewmodel_blend 1         // smooth viewmodel transitions (0 = classic GoldSrc for non-inspect sequences)
+viewmodel_offset_x 0         // viewmodel horizontal offset (-2.5 to 2.5, mirrors with cl_righthand)
+viewmodel_offset_y 0         // viewmodel forward/depth offset (-2.0 to 2.0)
+viewmodel_offset_z 0         // viewmodel vertical offset (-2.0 to 2.0)
+cl_bob 0.01                  // viewmodel bob strength (0 = off, 0.002 = minimal, 0.01 = normal)
+cl_bobcycle 0.8              // viewmodel bob period (0.8 = 100% frequency, lower is faster)
+cl_viewmodel_bob_style 1     // viewmodel bob style (0 = classic, 1 = modern)
+cl_viewmodel_strafe_lean 0   // independent viewmodel lean when strafing (0 = off, 1 = on)
+cl_viewmodel_strafe_lean_angle 3.5 // maximum strafe lean in degrees (0 to 7)
+cl_viewmodel_strafe_lean_speed 1   // strafe lean response speed multiplier (0.25 to 3)
 cl_mute_all [0|1]            // toggle (or set) session-wide voice and chat mute
 cl_mute_enemy_team 0         // 1 = mute opposing team voice and chat (archived)
 cl_mute_chat 1               // 1 = hide text chat from muted players (archived)
 cs_test_centertext           // test the centered text HUD layer
 cs_test_centertext #Cant_buy 90  // replay a localized message with arguments
 cs_localize_status Cant_buy  // list loaded resource files, resolve one token
-cs_localize_reload           // re-read game and client localization resources
-cl_bob 0.01                  // viewmodel bob strength (0 = off, 0.002 = minimal, 0.01 = normal)
-cl_bobcycle 0.8              // bob period (0.8 = 100% frequency, lower is faster)
-cl_viewmodel_bob_style 1     // viewmodel bob style (0 = classic, 1 = modern)
-cl_viewmodel_strafe_lean 0   // independent viewmodel strafe lean (0 = off, 1 = on)
-cl_viewmodel_strafe_lean_angle 3.5 // maximum strafe lean in degrees (0 to 7)
-cl_viewmodel_strafe_lean_speed 1   // strafe lean response speed multiplier (0.25 to 3)
+cs_localize_reload           // re-read localization files
 ```
 
 Bind weapon inspect with `bind "f" "inspect"` or `bind "f" "+lookatweapon"`.
@@ -327,6 +347,7 @@ cl_spectator_hud_modern -1  // reworked spectator layout and player card
 cl_scoreboard_avatars -1    // Steam avatars in the scoreboard
 cl_killfeed_modern -1       // kill feed row panels, fading and 6 slots
 cl_voice_modern -1          // speaker list panels with Steam avatars
+cl_hud_inventory -1         // persistent bottom-right weapon and grenade list
 ```
 
 Each element cvar takes three values: `-1` follows `cl_hud_modern`, `0` forces
@@ -361,34 +382,29 @@ the pause menu only opens once nothing of the client's is left on screen.
 
 Open the in-game settings panel with `cs_settings`. The same binding closes it.
 
-The **Viewmodel** tab controls bob strength and style, running bob frequency,
-and independent strafe lean, including its angle and response speed. The
-frequency slider sets `cl_bobcycle` from 50% to 200% of its default cadence.
-Strafe lean starts off and is available with either bob style or with bob
-turned off.
-
-Install the matching English and Russian `cs16_client_*.res` files in
-`Half-Life/cstrike/resource`. The tab has embedded English defaults. To use a
-custom translation, put a `cs16_client_<language>.res` file there, select it
-with `cs_ui_language <language>`, and run `cs_localize_reload`.
-
 ```cfg
 bind "F9" "cs_settings"
 ```
 
 - **Crosshair** previews edits immediately, imports CS:GO and CS2 codes from
   the clipboard, and copies CS2 codes.
-- **Radar** switches between the round radar and square map and adjusts guides,
-  background, range, opacity, and the location label. Its visibility control
-  applies to the current map, like `drawradar` and `hideradar`.
-- **HUD** changes the default style, overrides individual elements, and
-  switches the HUD font.
+- **Viewmodel** adjusts weapon hand and smooth animation blending, with
+  `viewmodel_offset_x/y/z` sliders and `CS2 Desktop` and `CS2 Classic` presets.
+  It controls bob strength, classic or modern bob style, and running bob
+  frequency (50% to 200%). Strafe lean has separate controls for enabling it
+  and adjusting its angle and response speed.
+- **Radar** switches between the round radar and square map, configures CS2
+  teammate colors, overview size/zoom, guides, background, classic range,
+  opacity, and the location label. Its visibility control applies to the
+  current map, like `drawradar` and `hideradar`.
+- **HUD** changes the default style, overrides individual elements (including
+  `cl_hud_inventory`), and switches the HUD font.
 - **Menus** controls 3D model previews for the team, class, and buy menus,
   along with the choice between graphical and text menus. The archived
   `cs_vgui_3d_preview` setting also works from the console.
-- **Gameplay** toggles smooth viewmodel blending (`cl_viewmodel_blend`),
-  weapon hand, classic crosshair recoil tracking, uniform player models,
-  scoreboard health/money columns, and Steam/Discord Rich Presence.
+- **Gameplay** toggles classic crosshair recoil tracking, uniform player models,
+  enemy/chat mutes, scoreboard health/money columns, and Steam/Discord Rich
+  Presence.
 
 ### Crosshair
 
@@ -416,10 +432,17 @@ are converted to the corresponding CS2 styles.
 ### Radar
 
 ```cfg
-cl_radar_scale 32         // world units per radar pixel, 4-128; lower zooms in
-cl_radar_alpha 180        // grid and marker intensity, 40-255
-cl_radar_show_location 1  // show the current location below the radar
+cl_radar_scale 32           // world units per radar pixel, 4-128; lower zooms in
+cl_radar_alpha 180          // grid and marker intensity, 40-255
+cl_radar_show_location 1    // show the current location below the radar
+cl_radar_teammate_colors 1  // 1 = CS2 teammate palette on overview and roster
+cl_radar_overview_size 100  // overview radar size percentage (70-160)
+cl_radar_overview_zoom 1.0  // overview radar zoom centered on player (1.0-2.5)
 ```
+
+HTML MOTD payloads sent to the legacy HUD are sanitized (stripping `<style>`,
+`<script>`, and raw tags while keeping paragraphs, headings, lists, and entities)
+so server welcome screens remain readable in plain HUD text.
 
 ### Spectator HUD
 
