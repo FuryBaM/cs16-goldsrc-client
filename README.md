@@ -1,8 +1,14 @@
-# CS 1.6 Steam GoldSrc Client
+# <img src="https://media.moddb.com/images/mods/1/72/71909/ao_icon-radar.png" alt="" width="32" height="32"> CS 1.6 Steam GoldSrc Client
 
 An experimental, open-source replacement for Counter-Strike 1.6's
 `cstrike/cl_dlls/client.dll`, built specifically for the original 32-bit Steam
 GoldSrc engine.
+
+[![Latest GitHub release](https://img.shields.io/github/v/release/FuryBaM/cs16-goldsrc-client?sort=date&label=Release&logo=github&color=3a6f41&style=flat-square)](https://github.com/FuryBaM/cs16-goldsrc-client/releases/latest)
+[![Steam GoldSrc for Win32](https://img.shields.io/badge/Steam_GoldSrc-Win32-1b2838?logo=steam&style=flat-square)](#install-a-release)
+[![Download on GameBanana](https://img.shields.io/badge/GameBanana-Download-8b5b00?logo=gamebanana&style=flat-square)](https://gamebanana.com/mods/695054)
+[![Download on ModDB](https://img.shields.io/badge/ModDB-Download-a12a36?style=flat-square)](https://www.moddb.com/mods/cs-16-steam-goldsrc-client/downloads)
+[![Join the Discord community](https://img.shields.io/badge/Discord-Community-4752c4?logo=discord&style=flat-square)](https://discord.gg/MdNWANmans)
 
 The DLL keeps the native GoldSrc client ABI while restoring Counter-Strike
 client features such as the original VGUI, weapon prediction, the HUD,
@@ -13,19 +19,30 @@ engine, renderer, or UI APIs.
 > **This is the only client that compiles for the original Steam GoldSrc engine
 > and works on multiplayer servers without crashes.**
 
-[Download the latest release](https://github.com/FuryBaM/cs16-goldsrc-client/releases/latest)
-· [GameBanana mirror](https://gamebanana.com/mods/695054)
-· [ModDB mirror](https://www.moddb.com/mods/cs-16-steam-goldsrc-client/downloads)
-· [Browse the source](https://github.com/FuryBaM/cs16-goldsrc-client)
+[Browse the source](https://github.com/FuryBaM/cs16-goldsrc-client)
 · [View the roadmap](ROADMAP.md)
 · [Report an issue](https://github.com/FuryBaM/cs16-goldsrc-client/issues)
-· [Join the Discord community](https://discord.gg/MdNWANmans)
 
-## Video preview
+## Gameplay previews
 
-3D previews in the class selection and buy menus.
+### Weapon bob and strafe lean
+
+![The weapon model bobs and leans as the player runs and strafes with a rifle and a pistol](https://media.moddb.com/images/mods/1/72/71909/cs16-v2026.12.10-bob-and-lean.gif)
+
+### Scoreboard controls
+
+![The scoreboard shows mute shortcuts and the Steam profile options in the player menu](https://media.moddb.com/images/mods/1/72/71909/cs16-v2026.12.10-scoreboard.gif)
+
+### Spectating from the scoreboard
+
+![A spectator switches the player they are watching from the scoreboard menu](https://media.moddb.com/images/mods/1/72/71909/cs16-v2026.12.10-scoreboard-spectate.gif)
+
+<details>
+<summary>3D previews in the class selection and buy menus</summary>
 
 https://github.com/user-attachments/assets/07759748-c6cf-4b6d-bda3-c577302865ab
+
+</details>
 
 ## Steam Guides
 
