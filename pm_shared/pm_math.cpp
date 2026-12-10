@@ -10,7 +10,7 @@ int nanmask = 255<<23;
 
 float anglemod(float a)
 {
-	a = (360.0 / 65536) * ((int)(a  *(65536 / 360.0)) & 65535);
+	a = static_cast<float>((360.0 / 65536) * ((int)(a  *(65536 / 360.0)) & 65535));
 	return a;
 }
 
@@ -22,16 +22,16 @@ void AngleVectors(const vec_t *angles, vec_t *forward, vec_t *right, vec_t *up)
 	float angle;
 
 	angle = (float)(angles[YAW] * (M_PI * 2 / 360));
-	sy = sin(angle);
-	cy = cos(angle);
+	sy = static_cast<float>(sin(angle));
+	cy = static_cast<float>(cos(angle));
 
 	angle = (float)(angles[PITCH] * (M_PI * 2 / 360));
-	sp = sin(angle);
-	cp = cos(angle);
+	sp = static_cast<float>(sin(angle));
+	cp = static_cast<float>(cos(angle));
 
 	angle = (float)(angles[ROLL] * (M_PI * 2 / 360));
-	sr = sin(angle);
-	cr = cos(angle);
+	sr = static_cast<float>(sin(angle));
+	cr = static_cast<float>(cos(angle));
 
 	if (forward)
 	{
@@ -58,15 +58,15 @@ void AngleVectorsTranspose(const vec_t *angles, vec_t *forward, vec_t *right, ve
 	float angle;
 	float sr, sp, sy, cr, cp, cy;
 
-	angle = angles[YAW] * (M_PI * 2 / 360);
-	sy = sin(angle);
-	cy = cos(angle);
-	angle = angles[PITCH] * (M_PI * 2 / 360);
-	sp = sin(angle);
-	cp = cos(angle);
-	angle = angles[ROLL] * (M_PI * 2 / 360);
-	sr = sin(angle);
-	cr = cos(angle);
+	angle = static_cast<float>(angles[YAW] * (M_PI * 2 / 360));
+	sy = static_cast<float>(sin(angle));
+	cy = static_cast<float>(cos(angle));
+	angle = static_cast<float>(angles[PITCH] * (M_PI * 2 / 360));
+	sp = static_cast<float>(sin(angle));
+	cp = static_cast<float>(cos(angle));
+	angle = static_cast<float>(angles[ROLL] * (M_PI * 2 / 360));
+	sr = static_cast<float>(sin(angle));
+	cr = static_cast<float>(cos(angle));
 
 	if (forward)
 	{
@@ -94,16 +94,16 @@ void AngleMatrix(const vec_t *angles, float (*matrix)[4])
 	float  sr, sp, sy, cr, cp, cy;
 
 	angle = (float)(angles[ROLL] * (M_PI * 2 / 360));
-	sy = sin(angle);
-	cy = cos(angle);
+	sy = static_cast<float>(sin(angle));
+	cy = static_cast<float>(cos(angle));
 
 	angle = (float)(angles[YAW] * (M_PI * 2 / 360));
-	sp = sin(angle);
-	cp = cos(angle);
+	sp = static_cast<float>(sin(angle));
+	cp = static_cast<float>(cos(angle));
 
 	angle = (float)(angles[PITCH] * (M_PI * 2 / 360));
-	sr = sin(angle);
-	cr = cos(angle);
+	sr = static_cast<float>(sin(angle));
+	cr = static_cast<float>(cos(angle));
 
 	matrix[0][0] = cr * cp;
 	matrix[1][0] = cr * sp;
@@ -127,15 +127,15 @@ void AngleIMatrix(const vec_t *angles, float (*matrix)[4])
 	float angle;
 	float sr, sp, sy, cr, cp, cy;
 
-	angle = angles[YAW] * (M_PI * 2 / 360);
-	sy = sin(angle);
-	cy = cos(angle);
-	angle = angles[PITCH] * (M_PI * 2 / 360);
-	sp = sin(angle);
-	cp = cos(angle);
-	angle = angles[ROLL] * (M_PI * 2 / 360);
-	sr = sin(angle);
-	cr = cos(angle);
+	angle = static_cast<float>(angles[YAW] * (M_PI * 2 / 360));
+	sy = static_cast<float>(sin(angle));
+	cy = static_cast<float>(cos(angle));
+	angle = static_cast<float>(angles[PITCH] * (M_PI * 2 / 360));
+	sp = static_cast<float>(sin(angle));
+	cp = static_cast<float>(cos(angle));
+	angle = static_cast<float>(angles[ROLL] * (M_PI * 2 / 360));
+	sr = static_cast<float>(sin(angle));
+	cr = static_cast<float>(cos(angle));
 
 	// matrix = (YAW * PITCH) * ROLL
 	matrix[0][0] = cp * cy;
@@ -212,8 +212,8 @@ float AngleBetweenVectors(const vec_t *v1, const vec_t *v2)
 	if (!l1 || !l2)
 		return 0.0f;
 
-	angle = acos(DotProduct(v1, v2)) / (l1 * l2);
-	angle = (angle * 180.0f) / M_PI;
+	angle = static_cast<float>(acos(DotProduct(v1, v2)) / (l1 * l2));
+	angle = static_cast<float>((angle * 180.0f) / M_PI);
 
 	return angle;
 }
@@ -285,7 +285,7 @@ float Length(const vec_t *v)
 	for (i = 0; i < 3; ++i)
 		length += v[i] * v[i];
 
-	return sqrt(length);
+	return static_cast<float>(sqrt(length));
 }
 
 float Distance(const vec_t *v1, const vec_t *v2)
@@ -300,11 +300,11 @@ float VectorNormalize(vec_t *v)
 	float length;
 	float ilength;
 
-	length = sqrt((float)(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+	length = static_cast<float>(sqrt((float)(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])));
 
 	if (length)
 	{
-		ilength = 1.0 / length;
+		ilength = static_cast<float>(1.0 / length);
 
 		v[0] *= ilength;
 		v[1] *= ilength;
@@ -377,12 +377,12 @@ void VectorAngles(const vec_t *forward, vec_t *angles)
 	}
 	else
 	{
-		yaw = (atan2(forward[1], forward[0]) * 180 / M_PI);
+		yaw = static_cast<float>((atan2(forward[1], forward[0]) * 180 / M_PI));
 		if (yaw < 0)
 			yaw += 360;
 
-		tmp = sqrt (forward[0] * forward[0] + forward[1] * forward[1]);
-		pitch = (atan2(forward[2], tmp) * 180 / M_PI);
+		tmp = static_cast<float>(sqrt (forward[0] * forward[0] + forward[1] * forward[1]));
+		pitch = static_cast<float>((atan2(forward[2], tmp) * 180 / M_PI));
 		if (pitch < 0)
 			pitch += 360;
 	}

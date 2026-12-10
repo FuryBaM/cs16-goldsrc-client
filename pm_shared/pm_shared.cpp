@@ -449,20 +449,20 @@ void PM_UpdateStepSound()
 
 		height = pmove->player_maxs[pmove->usehull][2] - pmove->player_mins[pmove->usehull][2];
 
-		knee[2] = pmove->origin[2] - 0.3 * height;
-		feet[2] = pmove->origin[2] - 0.5 * height;
+		knee[2] = static_cast<float>(pmove->origin[2] - 0.3 * height);
+		feet[2] = static_cast<float>(pmove->origin[2] - 0.5 * height);
 
 		// find out what we're stepping in or on...
 		if (fLadder)
 		{
 			step = STEP_LADDER;
-			fvol = 0.35;
+			fvol = 0.35f;
 			pmove->flTimeStepSound = 350;
 		}
 		else if (pmove->PM_PointContents(knee, nullptr) == CONTENTS_WATER)
 		{
 			step = STEP_WADE;
-			fvol = 0.65;
+			fvol = 0.65f;
 			pmove->flTimeStepSound = 600;
 		}
 		else if (pmove->PM_PointContents(feet, nullptr) == CONTENTS_WATER)
@@ -489,11 +489,11 @@ void PM_UpdateStepSound()
 				pmove->flTimeStepSound = 300;
 				break;
 			case CHAR_TEX_DIRT:
-				fvol = 0.55;
+				fvol = 0.55f;
 				pmove->flTimeStepSound = 300;
 				break;
 			case CHAR_TEX_VENT:
-				fvol = 0.7;
+				fvol = 0.7f;
 				pmove->flTimeStepSound = 300;
 				break;
 			case CHAR_TEX_GRATE:
@@ -520,7 +520,7 @@ void PM_UpdateStepSound()
 			// 35% volume if ducking
 			if ((pmove->flags & FL_DUCKING) && pmove->flDuckTime < 950.0)
 			{
-				fvol *= 0.35;
+				fvol = static_cast<float>(fvol * (0.35));
 			}
 		}
 
@@ -672,7 +672,7 @@ void PM_FixupGravityVelocity()
 		ent_gravity = 1.0;
 
 	// Get the correct velocity for the end of the dt
-	pmove->velocity[2] -= (pmove->movevars->gravity * pmove->frametime * ent_gravity * 0.5);
+	pmove->velocity[2] = static_cast<float>(pmove->velocity[2] - ((pmove->movevars->gravity * pmove->frametime * ent_gravity * 0.5)));
 	PM_CheckVelocity();
 }
 
@@ -801,7 +801,7 @@ int PM_FlyMove()
 					VectorCopy(new_velocity, original_velocity);
 				}
 				else
-					PM_ClipVelocity(original_velocity, planes[i], new_velocity, 1.0 + pmove->movevars->bounce * (1.0 - pmove->friction));
+					PM_ClipVelocity(original_velocity, planes[i], new_velocity, static_cast<float>(1.0 + pmove->movevars->bounce * (1.0 - pmove->friction)));
 			}
 
 			VectorCopy(new_velocity, pmove->velocity);
@@ -917,7 +917,7 @@ void PM_WalkMove()
 
 	if (pmove->fuser2 > 0.0)
 	{
-		float flRatio = (100 - pmove->fuser2 * 0.001 * 19) * 0.01;
+		float flRatio = static_cast<float>((100 - pmove->fuser2 * 0.001 * 19) * 0.01);
 
 		pmove->velocity[0] *= flRatio;
 		pmove->velocity[1] *= flRatio;
@@ -1098,7 +1098,7 @@ void PM_Friction()
 	vel = pmove->velocity;
 
 	// Calculate speed
-	speed =  sqrt(float(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]));
+	speed = static_cast<float>(sqrt(float(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2])));
 
 	// If too slow, return
 	if (speed < 0.1f)
@@ -1248,7 +1248,7 @@ void PM_WaterMove()
 	}
 
 	// Slow us down a bit.
-	wishspeed *= 0.8;
+	wishspeed = static_cast<float>(wishspeed * (0.8));
 	VectorAdd(pmove->velocity, pmove->basevelocity, pmove->velocity);
 
 	// Water friction
@@ -1403,7 +1403,7 @@ qboolean PM_CheckWater()
 		pmove->waterlevel = 1;
 
 		height = (pmove->player_mins[pmove->usehull][2] + pmove->player_maxs[pmove->usehull][2]);
-		heightover2 = height * 0.5;
+		heightover2 = static_cast<float>(height * 0.5);
 
 		// Now check a point that is at the player hull midpoint.
 		point[2] = pmove->origin[2] + heightover2;
@@ -1436,7 +1436,7 @@ qboolean PM_CheckWater()
 				{0, -1, 0}, {0, 0, 1}, {0, 0, -1}
 			};
 
-			VectorMA(pmove->basevelocity, 50.0 * pmove->waterlevel, current_table[CONTENTS_CURRENT_0 - truecont], pmove->basevelocity);
+			VectorMA(pmove->basevelocity, static_cast<float>(50.0 * pmove->waterlevel), current_table[CONTENTS_CURRENT_0 - truecont], pmove->basevelocity);
 		}
 	}
 
@@ -1584,7 +1584,7 @@ qboolean PM_CheckStuck()
 	else
 		idx = 1;
 
-	fTime = pmove->Sys_FloatTime();
+	fTime = static_cast<float>(pmove->Sys_FloatTime());
 
 	// Too soon?
 	if (rgStuckCheckTime[pmove->player_index][idx] >= (fTime - PM_CHECKSTUCK_MINTIME))
@@ -1682,7 +1682,7 @@ void PM_SpectatorMove()
 			drop = 0;
 
 			// extra friction
-			friction = pmove->movevars->friction * 1.5;
+			friction = static_cast<float>(pmove->movevars->friction * 1.5);
 			control = speed < pmove->movevars->stopspeed ? pmove->movevars->stopspeed : speed;
 			drop += friction * (control * pmove->frametime);
 
@@ -1918,9 +1918,9 @@ void PM_Duck()
 		return;
 	}
 
-	pmove->cmd.forwardmove *= PLAYER_DUCKING_MULTIPLIER;
-	pmove->cmd.sidemove *= PLAYER_DUCKING_MULTIPLIER;
-	pmove->cmd.upmove *= PLAYER_DUCKING_MULTIPLIER;
+	pmove->cmd.forwardmove = static_cast<float>(pmove->cmd.forwardmove * (PLAYER_DUCKING_MULTIPLIER));
+	pmove->cmd.sidemove = static_cast<float>(pmove->cmd.sidemove * (PLAYER_DUCKING_MULTIPLIER));
+	pmove->cmd.upmove = static_cast<float>(pmove->cmd.upmove * (PLAYER_DUCKING_MULTIPLIER));
 
 	if (pmove->cmd.buttons & IN_DUCK)
 	{
@@ -1962,7 +1962,7 @@ void PM_Duck()
 			else
 			{
 				float duckFraction = PM_VEC_VIEW;
-				float time = (1.0 - pmove->flDuckTime / 1000.0);
+				float time = static_cast<float>((1.0 - pmove->flDuckTime / 1000.0));
 
 				// Calc parametric time
 				if (time >= 0.0) {
@@ -2032,7 +2032,7 @@ void PM_LadderMove(physent_t *pLadder)
 
 		if (pmove->flags & FL_DUCKING)
 		{
-			flSpeed *= PLAYER_DUCKING_MULTIPLIER;
+			flSpeed = static_cast<float>(flSpeed * (PLAYER_DUCKING_MULTIPLIER));
 		}
 
 		if (pmove->cmd.buttons & IN_BACK)
@@ -2355,7 +2355,7 @@ void PM_PreventMegaBunnyJumping()
 		return;
 
 	// Returns the modifier for the velocity
-	fraction = (maxscaledspeed / spd) * 0.8;
+	fraction = static_cast<float>((maxscaledspeed / spd) * 0.8);
 
 	// Crop it down!.
 	VectorScale(pmove->velocity, fraction, pmove->velocity);
@@ -2474,28 +2474,28 @@ void PM_Jump()
 				pmove->velocity[i] = pmove->forward[i] * PLAYER_LONGJUMP_SPEED * 1.6f;
 			}
 
-			pmove->velocity[2] =  sqrt(2 * 800 * 56.0f);
+			pmove->velocity[2] = static_cast<float>(sqrt(2 * 800 * 56.0f));
 		}
 		else
 		{
-			pmove->velocity[2] =  sqrt(2 * 800 * 45.0f);
+			pmove->velocity[2] = static_cast<float>(sqrt(2 * 800 * 45.0f));
 		}
 	}
 	else
 #endif
 	{
 		// NOTE: don't do it in .f (float)
-		pmove->velocity[2] =  sqrt(2.0 * 800.0f * 45.0f);
+		pmove->velocity[2] = static_cast<float>(sqrt(2.0 * 800.0f * 45.0f));
 	}
 
 	if (pmove->fuser2 > 0.0f)
 	{
 		// NOTE: don't do it in .f (float)
-		float flRatio = (100.0 - pmove->fuser2 * 0.001 * 19.0) * 0.01;
+		float flRatio = static_cast<float>((100.0 - pmove->fuser2 * 0.001 * 19.0) * 0.01);
 		pmove->velocity[2] *= flRatio;
 	}
 
-	pmove->fuser2 = 1315.789429;
+	pmove->fuser2 = 1315.789429f;
 
 	// Decay it for simulation
 	PM_FixupGravityVelocity();
@@ -2613,7 +2613,7 @@ void PM_CheckFalling()
 
 			// Knock the screen around a little bit, temporary effect
 			// punch z axis
-			pmove->punchangle[2] = pmove->flFallVelocity * 0.013;
+			pmove->punchangle[2] = static_cast<float>(pmove->flFallVelocity * 0.013);
 
 			if (pmove->punchangle[0] > 8.0f)
 			{
@@ -2661,8 +2661,8 @@ float PM_CalcRoll(vec_t *angles, vec_t *velocity, float rollangle, float rollspe
 	AngleVectors(angles, forward, right, up);
 
 	side = DotProduct(velocity, right);
-	sign = side < 0 ? -1 : 1;
-	side = fabs(side);
+	sign = side < 0 ? -1.0f : 1.0f;
+	side = static_cast<float>(fabs(side));
 
 	value = rollangle;
 
@@ -2683,7 +2683,7 @@ void PM_DropPunchAngle(vec_t *punchangle)
 	float len;
 
 	len = VectorNormalize(punchangle);
-	len -= (10.0 + len * 0.5) * pmove->frametime;
+	len = static_cast<float>(len - ((10.0 + len * 0.5) * pmove->frametime));
 	len = max(len, 0.0f);
 
 	VectorScale(punchangle, len, punchangle);
@@ -2695,7 +2695,7 @@ void PM_CheckParameters()
 	float maxspeed;
 	vec3_t v_angle;
 
-	spd =  sqrt(float(pmove->cmd.sidemove * pmove->cmd.sidemove + pmove->cmd.forwardmove * pmove->cmd.forwardmove + pmove->cmd.upmove * pmove->cmd.upmove));
+	spd = static_cast<float>(sqrt(float(pmove->cmd.sidemove * pmove->cmd.sidemove + pmove->cmd.forwardmove * pmove->cmd.forwardmove + pmove->cmd.upmove * pmove->cmd.upmove)));
 
 	maxspeed = pmove->clientmaxspeed;
 
@@ -2825,7 +2825,7 @@ void PM_PlayerMove(qboolean server)
 	// # of msec to apply movement
 
 	//double v2 = (double)pmove->cmd.msec * 0.001;
-	pmove->frametime = pmove->cmd.msec * 0.001;
+	pmove->frametime = static_cast<float>(pmove->cmd.msec * 0.001);
 
 	PM_ReduceTimers();
 

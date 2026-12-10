@@ -75,7 +75,7 @@ void PM_ParticleLine(vec3_t start, vec3_t end, int pcolor, float life, float ver
 		for (i = 0; i < 3; ++i)
 			curpos[i] = start[i] + curdist * diff[i];
 
-		pmove->PM_Particle(curpos, pcolor, life, 0, vert);
+		pmove->PM_Particle(curpos, pcolor, life, 0, static_cast<int>(vert));
 		curdist += linestep;
 	}
 }
@@ -224,7 +224,7 @@ void PM_ViewEntity()
 
 	VectorCopy(pmove->origin, origin);
 
-	fup = 0.5 * (pmove->player_mins[pmove->usehull][2] + pmove->player_maxs[pmove->usehull][2]);
+	fup = static_cast<float>(0.5 * (pmove->player_mins[pmove->usehull][2] + pmove->player_maxs[pmove->usehull][2]));
 	fup += pmove->view_ofs[2];
 	fup -= 4;
 
