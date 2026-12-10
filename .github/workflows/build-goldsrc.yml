@@ -29,6 +29,13 @@ jobs:
         shell: pwsh
         run: .\scripts\verify-client.ps1 -Path .\build\Release\client.dll
 
+      - name: Run client unit tests
+        shell: pwsh
+        run: |
+          msbuild .\tests\client_tests.vcxproj /m /p:Configuration=Release /p:Platform=Win32 /p:PreferredToolArchitecture=x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\build\tests\client_tests.exe
+
       - name: Upload client and localization resources
         uses: actions/upload-artifact@v4
         with:

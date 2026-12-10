@@ -63,3 +63,25 @@ Steam machine, it runs one test at a time across fullscreen 640×480, windowed
 800×600, and windowed 1280×720. The job output shows the result and path to the local logs.
 Pushes and pull requests continue to run the build and ABI checks on
 GitHub-hosted runners.
+
+## Client unit tests
+
+Run from a Visual Studio Developer PowerShell.
+
+~~~powershell
+msbuild .\tests\client_tests.vcxproj /m /p:Configuration=Release /p:Platform=Win32
+.\build\tests\client_tests.exe
+~~~
+
+The tests cover message decoding, CS:GO import and CS2 share-code round trips,
+resource localization and formatting, and saving and restoring voice mutes.
+The Win32 CI workflow runs them after the ABI check.
+
+## Bug reports
+
+Run `cs_client_status` in the game console and include the output. It reports
+the active menu renderer, VGUI availability, Steam and Discord integration,
+HUD style overrides and crosshair profile settings. Use `cs_ui_language auto`,
+`cs_ui_language english` or `cs_ui_language russian` to check the translations
+in `cstrike/resource/cs16_client_*.res`. The `auto` setting follows the engine
+language. `cs_localize_status` shows which translation files were loaded.

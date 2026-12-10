@@ -213,6 +213,14 @@ try {
         Remove-Item -LiteralPath $capture.FullName
     }
     Copy-Item -LiteralPath $dll -Destination (Join-Path $clientDir 'cstrike\cl_dlls\client.dll')
+    $resourceSource = Join-Path (Split-Path -Parent $dll) 'resource'
+    if (Test-Path -LiteralPath $resourceSource -PathType Container) {
+        $resourceDestination = Join-Path $clientDir 'cstrike\resource'
+        $null = New-Item -ItemType Directory -Path $resourceDestination -Force
+        Get-ChildItem -LiteralPath $resourceSource -File -Filter 'cs16_client_*.res' | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $resourceDestination -Force
+        }
+    }
     $hash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
     Set-Content -LiteralPath (Join-Path $runDir 'client-sha256.txt') -Value $hash -Encoding ASCII
     foreach ($gameDir in $clientDir, $serverDir) {
