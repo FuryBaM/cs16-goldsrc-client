@@ -374,6 +374,16 @@ bool CS16Steam_CopySteamId(unsigned long long steamId)
     return SDL_SetClipboardText(id) == 0;
 }
 
+const char* CS16Steam_Status(void)
+{
+    if (!g_steam.ready)
+        return "API unavailable";
+    if (!g_steam.setRichPresence)
+        return "API ready, presence unsupported";
+    return g_steamPresence && g_steamPresence->value != 0.0f
+        ? "API ready, presence enabled" : "API ready, presence disabled";
+}
+
 void CS16Steam_Shutdown(void)
 {
     if (g_steam.ready && g_steam.clearRichPresence && g_steam.friends)

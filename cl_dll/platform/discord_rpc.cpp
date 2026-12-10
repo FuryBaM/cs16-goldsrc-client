@@ -167,6 +167,7 @@ void CleanMapName(char* output, int outputSize)
 
 void CS16Discord_Init(void)
 {
+    ClosePipe();
     g_enabled = CVAR_CREATE("cl_discord_rpc", "0", FCVAR_ARCHIVE);
     g_applicationId = CVAR_CREATE("cl_discord_appid", "", FCVAR_ARCHIVE);
     g_nextConnect = 0.0;
@@ -184,6 +185,8 @@ bool CS16Discord_HasValidAppId(void)
 
 void CS16Discord_Frame(double time)
 {
+    if (gEngfuncs.GetAbsoluteTime)
+        time = gEngfuncs.GetAbsoluteTime();
     const char* applicationId = g_applicationId ? g_applicationId->string : NULL;
     if (!g_enabled || g_enabled->value == 0.0f ||
         !ValidApplicationId(applicationId))
@@ -229,6 +232,17 @@ void CS16Discord_Frame(double time)
         strncpy(g_lastMap, map, sizeof(g_lastMap));
         g_lastMap[sizeof(g_lastMap) - 1] = '\0';
     }
+}
+
+const char* CS16Discord_Status(void)
+{
+    if (!g_enabled || g_enabled->value == 0.0f)
+        return "disabled";
+    if (!CS16Discord_HasValidAppId())
+        return "application ID missing or invalid";
+    if (g_pipe == INVALID_HANDLE_VALUE)
+        return "disconnected";
+    return g_ready ? "connected" : "awaiting handshake";
 }
 
 void CS16Discord_Shutdown(void)

@@ -3,6 +3,11 @@
 #include "hud.h"
 #include "cl_util.h"
 #include "hud_style.h"
+#include "cs_vgui.h"
+#include "cs_vgui2.h"
+#include "hud/crosshair_profile.h"
+#include "platform/steam_integration.h"
+#include "platform/discord_rpc.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -58,6 +63,41 @@ void HudVanilla_f( void )
 	gEngfuncs.Con_Printf( "HUD style: vanilla. Use \"hud_modern\" for the reworked look.\n" );
 }
 
+void PrintHudStyle()
+{
+	gEngfuncs.Con_Printf( "cl_hud_modern %d - master switch\n", MasterEnabled() ? 1 : 0 );
+	for( int i = 0; i < CS16_HUD_FEATURE_COUNT; i++ )
+	{
+		const cvar_t *cvar = g_features[i].cvar;
+		const bool modern = CS16_HudStyleModern( (CS16HudFeature)i );
+		gEngfuncs.Con_Printf( "%-26s %-4s %s (%s)\n",
+			g_features[i].name,
+			cvar && cvar->value >= 0.0f ? ( cvar->value != 0.0f ? "1" : "0" ) : "-1",
+			modern ? "modern" : "vanilla",
+			g_features[i].description );
+	}
+}
+
+void ClientStatus_f()
+{
+	const bool vgui2 = CS16VGUI2_IsViewportReady() != 0;
+	const char* menu = !CS16VGUI_IsAvailable() ? "text" : vgui2 ? "VGUI2" : "VGUI1";
+	gEngfuncs.Con_Printf( "[CS16 Client] VGUI2 interfaces=%s, viewport=%s; VGUI1 viewport=%s; menus=%s\n",
+		CS16VGUI2_IsAvailable() ? "ready" : "unavailable", vgui2 ? "ready" : "unavailable",
+		CS16VGUI_IsVGUI1Ready() ? "ready" : "unavailable", menu );
+	gEngfuncs.Con_Printf( "Steam: %s\nDiscord RPC: %s\n", CS16Steam_Status(), CS16Discord_Status() );
+	PrintHudStyle();
+	if( CS16Crosshair_Active() )
+	{
+		const CS16CrosshairProfile profile = CS16Crosshair_GetProfile();
+		gEngfuncs.Con_Printf( "Crosshair: custom (style=%d, length=%d, gap=%d, thickness=%d, outline=%d)\n",
+			profile.style, profile.length, profile.gap, profile.thickness, profile.outlineMode );
+	}
+	else
+		gEngfuncs.Con_Printf( "Crosshair: classic\n" );
+	gEngfuncs.Con_Printf( "crosshair=%g\n", CS16VGUI_GetCvarValue( "crosshair" ) );
+}
+
 void HudStyle_f( void )
 {
 	if( gEngfuncs.Cmd_Argc() > 1 )
@@ -80,19 +120,7 @@ void HudStyle_f( void )
 		return;
 	}
 
-	gEngfuncs.Con_Printf( "cl_hud_modern %d - master switch\n", MasterEnabled() ? 1 : 0 );
-
-	for( int i = 0; i < CS16_HUD_FEATURE_COUNT; i++ )
-	{
-		const cvar_t *cvar = g_features[i].cvar;
-		const bool modern = CS16_HudStyleModern( (CS16HudFeature)i );
-
-		gEngfuncs.Con_Printf( "%-26s %-4s %s (%s)\n",
-			g_features[i].name,
-			cvar && cvar->value >= 0.0f ? ( cvar->value != 0.0f ? "1" : "0" ) : "-1",
-			modern ? "modern" : "vanilla",
-			g_features[i].description );
-	}
+	PrintHudStyle();
 }
 }
 
@@ -111,6 +139,7 @@ void CS16_HudStyleInit( void )
 	gEngfuncs.pfnAddCommand( "hud_modern",  HudModern_f );
 	gEngfuncs.pfnAddCommand( "hud_vanilla", HudVanilla_f );
 	gEngfuncs.pfnAddCommand( "hud_style",   HudStyle_f );
+	gEngfuncs.pfnAddCommand( "cs_client_status", ClientStatus_f );
 }
 
 bool CS16_HudStyleModern( CS16HudFeature feature )
