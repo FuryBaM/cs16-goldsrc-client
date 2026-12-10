@@ -17,6 +17,7 @@
 #include <VGUI_Scheme.h>
 #include <VGUI_TextPanel.h>
 #include "cs_vgui.h"
+#include "command_menu_layout.h"
 #include "menu_preview.h"
 #include "vgui_loadtga.h"
 #include <windows.h>
@@ -47,6 +48,8 @@ extern "C" int CS16VGUI_CommandMenuGetParent(int node);
 extern "C" int CS16VGUI_CommandMenuGetItem(int node, int visibleIndex,
     const char** displayText, int* itemIndex, int* childNode, int* boundKey);
 extern "C" void CS16VGUI_CommandMenuExecute(int itemIndex);
+extern "C" int CS16VGUI_GetCommandMenuAnchorY(void);
+extern "C" void CS16VGUI_GetScreenSize(int* width, int* height);
 
 namespace
 {
@@ -113,13 +116,11 @@ enum
 
 struct BuyEntry
 {
-    const char* label;
     const char* command;
 };
 
 struct ClassChoice
 {
-    const char* label;
     const char* image;
     const char* description;
 };
@@ -131,19 +132,19 @@ static const char* const g_classCommands[ClassChoiceCount] =
 };
 static const ClassChoice g_terroristClasses[ClassChoiceCount] =
 {
-    { "1  PHOENIX CONNEXION", "terror", "#Cstrike_Terror_Label" },
-    { "2  ELITE CREW", "leet", "#Cstrike_Leet_Label" },
-    { "3  ARCTIC AVENGERS", "arctic", "#Cstrike_Arctic_Label" },
-    { "4  GUERILLA WARFARE", "guerilla", "#Cstrike_Guerilla_Label" },
-    { "5  AUTO-SELECT", "t_random", "#Cstrike_AutoSelect_Label" }
+    { "terror", "#Cstrike_Terror_Label" },
+    { "leet", "#Cstrike_Leet_Label" },
+    { "arctic", "#Cstrike_Arctic_Label" },
+    { "guerilla", "#Cstrike_Guerilla_Label" },
+    { "t_random", "#Cstrike_AutoSelect_Label" }
 };
 static const ClassChoice g_counterTerroristClasses[ClassChoiceCount] =
 {
-    { "1  SEAL TEAM 6", "urban", "#Cstrike_Urban_Label" },
-    { "2  GSG-9", "gsg9", "#Cstrike_GSG9_Label" },
-    { "3  SAS", "sas", "#Cstrike_SAS_Label" },
-    { "4  GIGN", "gign", "#Cstrike_GIGN_Label" },
-    { "5  AUTO-SELECT", "ct_random", "#Cstrike_AutoSelect_Label" }
+    { "urban", "#Cstrike_Urban_Label" },
+    { "gsg9", "#Cstrike_GSG9_Label" },
+    { "sas", "#Cstrike_SAS_Label" },
+    { "gign", "#Cstrike_GIGN_Label" },
+    { "ct_random", "#Cstrike_AutoSelect_Label" }
 };
 
 static int ClassResourceSlot(const cs16_vgui_resource_control_t& control)
@@ -161,55 +162,55 @@ static int ClassResourceSlot(const cs16_vgui_resource_control_t& control)
 
 static const BuyEntry g_pistolsT[] =
 {
-    { "1  GLOCK 18", "glock\n" }, { "2  USP .45", "usp\n" },
-    { "3  P228", "p228\n" }, { "4  DESERT EAGLE", "deagle\n" },
-    { "5  DUAL ELITES", "elites\n" }
+    { "glock\n" }, { "usp\n" },
+    { "p228\n" }, { "deagle\n" },
+    { "elites\n" }
 };
 static const BuyEntry g_pistolsCT[] =
 {
-    { "1  GLOCK 18", "glock\n" }, { "2  USP .45", "usp\n" },
-    { "3  P228", "p228\n" }, { "4  DESERT EAGLE", "deagle\n" },
-    { "5  FIVE-SEVEN", "fiveseven\n" }
+    { "glock\n" }, { "usp\n" },
+    { "p228\n" }, { "deagle\n" },
+    { "fiveseven\n" }
 };
 static const BuyEntry g_shotguns[] =
 {
-    { "1  M3 SUPER 90", "m3\n" }, { "2  XM1014", "xm1014\n" }
+    { "m3\n" }, { "xm1014\n" }
 };
 static const BuyEntry g_smgsT[] =
 {
-    { "1  MAC-10", "mac10\n" }, { "2  MP5 NAVY", "mp5\n" },
-    { "3  UMP45", "ump45\n" }, { "4  P90", "p90\n" }
+    { "mac10\n" }, { "mp5\n" },
+    { "ump45\n" }, { "p90\n" }
 };
 static const BuyEntry g_smgsCT[] =
 {
-    { "1  TMP", "tmp\n" }, { "2  MP5 NAVY", "mp5\n" },
-    { "3  UMP45", "ump45\n" }, { "4  P90", "p90\n" }
+    { "tmp\n" }, { "mp5\n" },
+    { "ump45\n" }, { "p90\n" }
 };
 static const BuyEntry g_riflesT[] =
 {
-    { "1  GALIL", "galil\n" }, { "2  AK-47", "ak47\n" },
-    { "3  SCOUT", "scout\n" }, { "4  SG-552", "sg552\n" },
-    { "5  AWP", "awp\n" }, { "6  G3/SG-1", "g3sg1\n" }
+    { "galil\n" }, { "ak47\n" },
+    { "scout\n" }, { "sg552\n" },
+    { "awp\n" }, { "g3sg1\n" }
 };
 static const BuyEntry g_riflesCT[] =
 {
-    { "1  FAMAS", "famas\n" }, { "2  SCOUT", "scout\n" },
-    { "3  M4A1", "m4a1\n" }, { "4  AUG", "aug\n" },
-    { "5  SG-550", "sg550\n" }, { "6  AWP", "awp\n" }
+    { "famas\n" }, { "scout\n" },
+    { "m4a1\n" }, { "aug\n" },
+    { "sg550\n" }, { "awp\n" }
 };
-static const BuyEntry g_machineGuns[] = { { "1  M249", "m249\n" } };
+static const BuyEntry g_machineGuns[] = { { "m249\n" } };
 static const BuyEntry g_equipmentT[] =
 {
-    { "1  KEVLAR", "vest\n" }, { "2  KEVLAR + HELMET", "vesthelm\n" },
-    { "3  FLASHBANG", "flash\n" }, { "4  HE GRENADE", "hegren\n" },
-    { "5  SMOKE GRENADE", "sgren\n" }, { "6  NIGHTVISION", "nvgs\n" }
+    { "vest\n" }, { "vesthelm\n" },
+    { "flash\n" }, { "hegren\n" },
+    { "sgren\n" }, { "nvgs\n" }
 };
 static const BuyEntry g_equipmentCT[] =
 {
-    { "1  KEVLAR", "vest\n" }, { "2  KEVLAR + HELMET", "vesthelm\n" },
-    { "3  FLASHBANG", "flash\n" }, { "4  HE GRENADE", "hegren\n" },
-    { "5  SMOKE GRENADE", "sgren\n" }, { "6  DEFUSE KIT", "defuser\n" },
-    { "7  NIGHTVISION", "nvgs\n" }, { "8  TACTICAL SHIELD", "shield\n" }
+    { "vest\n" }, { "vesthelm\n" },
+    { "flash\n" }, { "hegren\n" },
+    { "sgren\n" }, { "defuser\n" },
+    { "nvgs\n" }, { "shield\n" }
 };
 
 class CCSViewport;
@@ -554,6 +555,12 @@ public:
         repaint();
     }
 
+    void ResetHover()
+    {
+        m_hovered = false;
+        setArmed(false);
+    }
+
     void mousePressed(vgui::MouseCode, vgui::Panel*) override {}
     void mouseDoublePressed(vgui::MouseCode, vgui::Panel*) override {}
     void mouseReleased(vgui::MouseCode, vgui::Panel*) override {}
@@ -593,21 +600,22 @@ protected:
         drawOutlinedRect(0, 0, wide, tall);
     }
 
-private:
-    void EnterHover()
+    bool EnterHover()
     {
         if (m_hovered)
         {
             if (m_classPreview)
                 ShowPreview();
-            return;
+            return false;
         }
         m_hovered = true;
         setArmed(true);
         ShowPreview();
         repaint();
+        return true;
     }
 
+private:
     CPreviewImagePanel* m_previewPanel;
     vgui::BitmapTGA* m_previewImage;
     CClassPreviewPanel* m_classPreview = nullptr;
@@ -678,6 +686,7 @@ public:
 
     void SetOpensSubmenu(bool opens) { m_opensSubmenu = opens; }
 
+    void cursorMoved(int x, int y, vgui::Panel* panel) override;
     void cursorEntered(vgui::Panel* panel) override;
 
 protected:
@@ -720,7 +729,8 @@ private:
         }
 
         HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
-        HFONT font = CreateFontW(-LayoutValue(11), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+        const int fontTall = min(LayoutValue(11), max(9, tall - 6));
+        HFONT font = CreateFontW(-fontTall, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
             RUSSIAN_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
             ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Tahoma");
         HGDIOBJ oldFont = font ? SelectObject(dc, font) : NULL;
@@ -765,7 +775,7 @@ private:
 class CCSMenuPanel : public vgui::Panel
 {
 public:
-    CCSMenuPanel(const char* titleText, int height, int width = 510)
+    CCSMenuPanel(int height, int width = 510)
         : vgui::Panel(0, 0, LayoutValue(width), LayoutValue(height)), m_buttonCount(0),
           m_decorationCount(0), m_resourceLayout(false), m_resourceXpos(0),
           m_resourceYpos(0), m_hasPreviewPanel(false), m_briefing(NULL)
@@ -773,7 +783,7 @@ public:
         setPaintBackgroundEnabled(true);
         m_preview = new CPreviewImagePanel();
         m_preview->setParent(this);
-        m_title = new vgui::Label(titleText, LayoutValue(20), LayoutValue(14),
+        m_title = new vgui::Label("", LayoutValue(20), LayoutValue(14),
             LayoutValue(width - 40), LayoutValue(36));
         m_title->setParent(this);
         m_title->setContentAlignment(vgui::Label::a_center);
@@ -808,7 +818,7 @@ public:
             return;
         for (int i = 0; i < ClassChoiceCount; ++i)
         {
-            if (CanChooseClass(i))
+            if (CanChooseButton(i))
             {
                 m_buttons[i]->ShowPreview(true);
                 break;
@@ -816,10 +826,18 @@ public:
         }
     }
 
-    bool CanChooseClass(int slot) const
+    bool CanChooseButton(int slot) const
     {
-        return slot >= 0 && slot < ClassChoiceCount && slot < m_buttonCount && m_buttons[slot]->isVisible() &&
+        return slot >= 0 && slot < m_buttonCount && m_buttons[slot]->isVisible() &&
             m_buttons[slot]->isEnabled();
+    }
+
+    bool HasMenuButtons() const
+    {
+        for (int slot = 0; slot < m_buttonCount; ++slot)
+            if (CanChooseButton(slot))
+                return true;
+        return false;
     }
 
 protected:
@@ -828,13 +846,14 @@ protected:
         m_title->setVisible(false);
     }
 
-    CCSMenuButton* AddButton(CCSViewport* viewport, const char* text, int y,
+    CCSMenuButton* AddButton(CCSViewport* viewport, int y,
         const char* command, int targetMenu, int tall = 30)
     {
-        CCSMenuButton* button = new CCSMenuButton(text, LayoutValue(40),
+        CCSMenuButton* button = new CCSMenuButton("", LayoutValue(40),
             LayoutValue(y), LayoutValue(430), LayoutValue(tall));
         button->setParent(this);
         button->AlignLabel(false);
+        button->setVisible(false);
         button->setFont(MenuButtonFont());
         button->setFgColor(VELARON_ACCENT_R, VELARON_ACCENT_G, VELARON_ACCENT_B, 0);
         button->SetCommand(command);
@@ -865,12 +884,12 @@ protected:
         m_title->setContentAlignment(vgui::Label::a_west);
         for (int i = 0; i < ClassChoiceCount; ++i)
         {
-            CCSMenuButton* button = AddButton(viewport, choices[i].label, 116 + i * 32,
+            CCSMenuButton* button = AddButton(viewport, 116 + i * 32,
                 g_classCommands[i], 0, 20);
             button->setBounds(0, LayoutValue(116 + i * 32), LayoutValue(148), LayoutValue(20));
             button->SetClassPreview(m_classPreview, choices[i]);
         }
-        CCSMenuButton* cancel = AddButton(viewport, "0  CANCEL", 276, nullptr, 0, 20);
+        CCSMenuButton* cancel = AddButton(viewport, 276, nullptr, 0, 20);
         cancel->setBounds(0, LayoutValue(276), LayoutValue(148), LayoutValue(20));
     }
 
@@ -951,14 +970,15 @@ protected:
                     button->setBounds(LayoutValue(control.xpos), LayoutValue(y),
                         LayoutValue(control.wide), LayoutValue(control.tall));
 
-                if (control.labelText[0])
+                char text[256];
+                CS16VGUI_LocalizeResourceText(control.labelText, text, sizeof(text));
+                RemoveButtonAccelerators(text);
+                const bool hasLabel = text[0] && text[0] != '#';
+                if (hasLabel)
                 {
-                    char text[256];
-                    CS16VGUI_LocalizeResourceText(control.labelText, text, sizeof(text));
-                    RemoveButtonAccelerators(text);
                     if (!m_classPreview)
                         button->setText(sizeof(text), text);
-                    else if (text[0] && text[0] != '#')
+                    else
                     {
                         const char* label = text;
                         if (label[0] >= '0' && label[0] <= '9' && label[1] == ' ')
@@ -973,7 +993,7 @@ protected:
                 }
 
                 button->AlignLabel(!stricmp(control.textAlignment, "center"));
-                button->setVisible(control.visible != 0);
+                button->setVisible(control.visible != 0 && hasLabel);
                 button->setEnabled(control.enabled != 0);
                 if (!stricmp(control.controlName, "MouseOverPanelButton") &&
                     m_hasPreviewPanel)
@@ -996,7 +1016,8 @@ protected:
                 {
                     char text[256];
                     CS16VGUI_LocalizeResourceText(control.labelText, text, sizeof(text));
-                    m_title->setText(sizeof(text), text);
+                    if (text[0] && text[0] != '#')
+                        m_title->setText(sizeof(text), text);
                 }
                 m_title->setContentAlignment(!stricmp(control.textAlignment, "center")
                     ? vgui::Label::a_center : vgui::Label::a_west);
@@ -1028,14 +1049,6 @@ protected:
                 decoration.wide = LayoutValue(control.wide);
                 decoration.tall = LayoutValue(control.tall);
             }
-        }
-
-        // Buttons present only in the fallback layout (for example the old
-        // explicit Back button) must not leak into a resource-driven panel.
-        if (!m_classPreview)
-        {
-            for (int i = resourceButton; i < m_buttonCount; ++i)
-                m_buttons[i]->setVisible(false);
         }
 
         if (firstPreview)
@@ -1098,19 +1111,17 @@ class CSelectionPanel final : public CCSMenuPanel
 {
 public:
     CSelectionPanel(CCSViewport* viewport, int menuId)
-        : CCSMenuPanel(menuId == CS_MENU_TEAM ? "CHOOSE A TEAM" :
-            menuId == CS_MENU_CLASS_T ? "CHOOSE A TERRORIST" :
-            "CHOOSE A COUNTER-TERRORIST", menuId == CS_MENU_TEAM ? 350 : 448,
+        : CCSMenuPanel(menuId == CS_MENU_TEAM ? 350 : 448,
             menuId == CS_MENU_TEAM ? 510 : 552)
     {
         if (menuId == CS_MENU_TEAM)
         {
-            AddButton(viewport, "1  TERRORIST FORCES", 72, "jointeam 1\n", 0, 38);
-            AddButton(viewport, "2  CT FORCES", 124, "jointeam 2\n", 0, 38);
-            AddButton(viewport, "3  VIP", 176, "jointeam 3\n", 0, 38);
-            AddButton(viewport, "5  AUTO-SELECT", 228, "jointeam 5\n", 0, 38);
-            AddButton(viewport, "6  SPECTATE", 280, "jointeam 6\n", 0, 38);
-            AddButton(viewport, "0  CANCEL", 332, 0, 0, 38);
+            AddButton(viewport, 72, "jointeam 1\n", 0, 38);
+            AddButton(viewport, 124, "jointeam 2\n", 0, 38);
+            AddButton(viewport, 176, "jointeam 3\n", 0, 38);
+            AddButton(viewport, 228, "jointeam 5\n", 0, 38);
+            AddButton(viewport, 280, "jointeam 6\n", 0, 38);
+            AddButton(viewport, 332, 0, 0, 38);
             LoadResource("resource/UI/Teammenu.res");
             AddTeamPreview();
         }
@@ -1128,19 +1139,19 @@ public:
 class CBuyRootPanel final : public CCSMenuPanel
 {
 public:
-    CBuyRootPanel(CCSViewport* viewport) : CCSMenuPanel("BUY MENU", 448, 640)
+    CBuyRootPanel(CCSViewport* viewport) : CCSMenuPanel(448, 640)
     {
-        AddButton(viewport, "1  HANDGUNS", 58, 0, CS_MENU_BUY_PISTOL);
-        AddButton(viewport, "2  SHOTGUNS", 94, 0, CS_MENU_BUY_SHOTGUN);
-        AddButton(viewport, "3  SUB-MACHINE GUNS", 130, 0, CS_MENU_BUY_SMG);
-        AddButton(viewport, "4  RIFLES", 166, 0, CS_MENU_BUY_RIFLE);
-        AddButton(viewport, "5  MACHINE GUN", 202, 0, CS_MENU_BUY_MACHINEGUN);
-        AddButton(viewport, "6  PRIMARY WEAPON AMMO", 238, "primammo\n", 0);
-        AddButton(viewport, "7  SECONDARY WEAPON AMMO", 274, "secammo\n", 0);
-        AddButton(viewport, "8  EQUIPMENT", 310, 0, CS_MENU_BUY_EQUIPMENT);
-        AddButton(viewport, "0  CANCEL", 382, 0, 0);
-        AddButton(viewport, "AUTO-BUY", 58, "autobuy\n", 0);
-        AddButton(viewport, "RE-BUY PREVIOUS", 94, "rebuy\n", 0);
+        AddButton(viewport, 58, 0, CS_MENU_BUY_PISTOL);
+        AddButton(viewport, 94, 0, CS_MENU_BUY_SHOTGUN);
+        AddButton(viewport, 130, 0, CS_MENU_BUY_SMG);
+        AddButton(viewport, 166, 0, CS_MENU_BUY_RIFLE);
+        AddButton(viewport, 202, 0, CS_MENU_BUY_MACHINEGUN);
+        AddButton(viewport, 238, "primammo\n", 0);
+        AddButton(viewport, 274, "secammo\n", 0);
+        AddButton(viewport, 310, 0, CS_MENU_BUY_EQUIPMENT);
+        AddButton(viewport, 382, 0, 0);
+        AddButton(viewport, 58, "autobuy\n", 0);
+        AddButton(viewport, 94, "rebuy\n", 0);
         LoadResource("resource/UI/MainBuyMenu.res");
     }
 };
@@ -1148,15 +1159,14 @@ public:
 class CBuyPanel final : public CCSMenuPanel
 {
 public:
-    CBuyPanel(CCSViewport* viewport, const char* title, const BuyEntry* entries,
+    CBuyPanel(CCSViewport* viewport, const BuyEntry* entries,
         int count, const char* resourcePath)
-        : CCSMenuPanel(title, 148 + count * 36)
+        : CCSMenuPanel(148 + count * 36)
     {
         for (int i = 0; i < count; ++i)
-            AddButton(viewport, entries[i].label, 58 + i * 36, entries[i].command, 0);
+            AddButton(viewport, 58 + i * 36, entries[i].command, 0);
         const int bottom = 58 + count * 36 + 8;
-        AddButton(viewport, "0  CANCEL", bottom, 0, 0);
-        AddButton(viewport, "9  BACK", bottom + 36, 0, CS_MENU_BUY);
+        AddButton(viewport, bottom, 0, 0);
         LoadResource(resourcePath);
     }
 };
@@ -1165,14 +1175,14 @@ class CCommandMenuPanel final : public CCSMenuPanel
 {
 public:
     CCommandMenuPanel(CCSViewport* viewport, int depth)
-        : CCSMenuPanel("", 90, 140), m_depth(depth)
+        : CCSMenuPanel(90, 156), m_depth(depth), m_rowStep(LayoutValue(25)), m_selectedSlot(-1)
     {
         HideTitle();
         for (int i = 0; i < MAX_COMMAND_MENU_BUTTONS; ++i)
         {
             CUnicodeCommandButton* button = new CUnicodeCommandButton(
-                viewport, depth, i, 0, LayoutValue(i * 27),
-                LayoutValue(140), LayoutValue(28));
+                viewport, depth, i, 0, i * m_rowStep,
+                LayoutValue(156), m_rowStep + 1);
             button->setParent(this);
             button->addActionSignal(new CCommandSlotSignal(viewport, depth, i));
             button->setVisible(false);
@@ -1180,45 +1190,107 @@ public:
         }
     }
 
-    bool Refresh(int node, int page)
+    int GetRowStep() const { return m_rowStep; }
+    int GetSelectedSlot() const { return m_selectedSlot; }
+
+    void ResetButtonsHover()
+    {
+        for (int i = 0; i < MAX_COMMAND_MENU_BUTTONS; ++i)
+            m_buttons[i]->ResetHover();
+    }
+
+    bool Refresh(int node, int page, int screenWidth, int screenHeight)
     {
         (void)page;
         CS16VGUI_Trace("VGUI1: command menu refresh enter");
         const int count = CS16VGUI_CommandMenuGetCount(node);
         SetSelectedSlot(-1);
-        int rows = count;
-        if (rows > MAX_COMMAND_MENU_BUTTONS)
-            rows = MAX_COMMAND_MENU_BUTTONS;
 
-        for (int i = 0; i < rows; ++i)
+        const int maxCount = min(count, (int)MAX_COMMAND_MENU_BUTTONS);
+        const char* utf8Labels[MAX_COMMAND_MENU_BUTTONS]{};
+        wchar_t wideLabels[MAX_COMMAND_MENU_BUTTONS][256]{};
+        int childNodes[MAX_COMMAND_MENU_BUTTONS]{};
+        int rows = 0;
+
+        for (int i = 0; i < maxCount; ++i)
         {
             const char* display = 0;
             int childNode = -1;
             if (!CS16VGUI_CommandMenuGetItem(node, i, &display, 0,
                 &childNode, 0))
-            {
-                m_buttons[i]->setVisible(false);
                 continue;
-            }
+
             const char* label = display ? strstr(display, "  ") : NULL;
             label = label ? label + 2 : (display ? display : "");
-            m_buttons[i]->SetUtf8Text(label);
-            m_buttons[i]->SetOpensSubmenu(childNode >= 0);
+            while (*label == ' ')
+                ++label;
+
+            utf8Labels[rows] = label;
+            Utf8ToWide(label, wideLabels[rows], (int)(sizeof(wideLabels[rows]) / sizeof(wideLabels[rows][0])));
+            childNodes[rows] = childNode;
+            ++rows;
+        }
+
+        m_rowStep = CS16_ComputeCommandMenuRowStep(
+            rows, LayoutValue(25), LayoutValue(16), screenHeight, 4);
+        const int rowTall = m_rowStep + 1;
+
+        const int minWide = LayoutValue(156);
+        const int maxAllowed = min(LayoutValue(240), screenWidth / 2);
+        const int maxWide = maxAllowed > minWide ? maxAllowed : minWide;
+        int measuredMax = 0;
+        if (rows > 0)
+        {
+            const int fontTall = min(LayoutValue(11), max(9, rowTall - 6));
+            HDC dc = CreateCompatibleDC(NULL);
+            if (dc)
+            {
+                HFONT font = CreateFontW(-fontTall, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                    RUSSIAN_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                    ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Tahoma");
+                HGDIOBJ oldFont = font ? SelectObject(dc, font) : NULL;
+                for (int i = 0; i < rows; ++i)
+                {
+                    SIZE textSize = { 0, 0 };
+                    const int len = (int)wcslen(wideLabels[i]);
+                    if (len > 0 && GetTextExtentPoint32W(dc, wideLabels[i], len, &textSize))
+                    {
+                        if (textSize.cx > measuredMax)
+                            measuredMax = textSize.cx;
+                    }
+                }
+                if (oldFont) SelectObject(dc, oldFont);
+                if (font) DeleteObject(font);
+                DeleteDC(dc);
+            }
+        }
+
+        int panelWide = measuredMax + LayoutValue(6) * 2 + 6;
+        if (panelWide < minWide) panelWide = minWide;
+        if (panelWide > maxWide) panelWide = maxWide;
+
+        for (int i = 0; i < rows; ++i)
+        {
+            m_buttons[i]->ResetHover();
+            m_buttons[i]->setBounds(0, i * m_rowStep, panelWide, rowTall);
+            m_buttons[i]->SetUtf8Text(utf8Labels[i]);
+            m_buttons[i]->SetOpensSubmenu(childNodes[i] >= 0);
             m_buttons[i]->setVisible(true);
         }
-        int visibleRows = rows;
-        for (int i = visibleRows; i < MAX_COMMAND_MENU_BUTTONS; ++i)
+        for (int i = rows; i < MAX_COMMAND_MENU_BUTTONS; ++i)
         {
+            m_buttons[i]->ResetHover();
             m_buttons[i]->SetOpensSubmenu(false);
             m_buttons[i]->setVisible(false);
         }
-        setSize(LayoutValue(140), LayoutValue(visibleRows > 0
-            ? visibleRows * 27 + 1 : 28));
+
+        setSize(panelWide, rows > 0 ? rows * m_rowStep + 1 : rowTall);
         CS16VGUI_Trace("VGUI1: command menu refresh complete");
-        return count > 0 || CS16VGUI_CommandMenuGetParent(node) >= 0;
+        return rows > 0;
     }
     void SetSelectedSlot(int selected)
     {
+        m_selectedSlot = selected;
         for (int i = 0; i < MAX_COMMAND_MENU_BUTTONS; ++i)
             m_buttons[i]->setSelected(i == selected);
         repaint();
@@ -1235,6 +1307,8 @@ protected:
 
 private:
     int m_depth;
+    int m_rowStep;
+    int m_selectedSlot;
     CUnicodeCommandButton* m_buttons[MAX_COMMAND_MENU_BUTTONS];
 };
 
@@ -1287,8 +1361,7 @@ class CCSViewport final : public vgui::Panel
 public:
     CCSViewport(int width, int height)
         : vgui::Panel(0, 0, width, height), m_width(width), m_height(height),
-          m_currentMenu(0), m_team(CS_TEAM_T), m_currentEntries(0),
-          m_currentEntryCount(0), m_commandNode(0), m_commandPage(0),
+          m_currentMenu(0), m_team(CS_TEAM_T), m_commandNode(0), m_commandPage(0),
           m_commandDepth(0), m_backdrop(new CMenuBackdrop(width, height)), m_panelCount(0)
     {
         // GoldSrc's VGUI1 surface starts as an opaque black canvas. While a
@@ -1301,18 +1374,18 @@ public:
         m_tClassMenu = AddPanel(new CSelectionPanel(this, CS_MENU_CLASS_T));
         m_ctClassMenu = AddPanel(new CSelectionPanel(this, CS_MENU_CLASS_CT));
         m_buyRoot = AddPanel(new CBuyRootPanel(this));
-        m_pistolsT = AddPanel(new CBuyPanel(this, "BUY HANDGUN", g_pistolsT, Count(g_pistolsT), "resource/UI/BuyPistols_TER.res"));
-        m_pistolsCT = AddPanel(new CBuyPanel(this, "BUY HANDGUN", g_pistolsCT, Count(g_pistolsCT), "resource/UI/BuyPistols_CT.res"));
-        m_shotgunsT = AddPanel(new CBuyPanel(this, "BUY SHOTGUN", g_shotguns, Count(g_shotguns), "resource/UI/BuyShotguns_TER.res"));
-        m_shotgunsCT = AddPanel(new CBuyPanel(this, "BUY SHOTGUN", g_shotguns, Count(g_shotguns), "resource/UI/BuyShotguns_CT.res"));
-        m_riflesT = AddPanel(new CBuyPanel(this, "BUY RIFLE", g_riflesT, Count(g_riflesT), "resource/UI/BuyRifles_TER.res"));
-        m_riflesCT = AddPanel(new CBuyPanel(this, "BUY RIFLE", g_riflesCT, Count(g_riflesCT), "resource/UI/BuyRifles_CT.res"));
-        m_smgsT = AddPanel(new CBuyPanel(this, "BUY SUB-MACHINE GUN", g_smgsT, Count(g_smgsT), "resource/UI/BuySubMachineguns_TER.res"));
-        m_smgsCT = AddPanel(new CBuyPanel(this, "BUY SUB-MACHINE GUN", g_smgsCT, Count(g_smgsCT), "resource/UI/BuySubMachineguns_CT.res"));
-        m_machineGunsT = AddPanel(new CBuyPanel(this, "BUY MACHINE GUN", g_machineGuns, Count(g_machineGuns), "resource/UI/BuyMachineguns_TER.res"));
-        m_machineGunsCT = AddPanel(new CBuyPanel(this, "BUY MACHINE GUN", g_machineGuns, Count(g_machineGuns), "resource/UI/BuyMachineguns_CT.res"));
-        m_equipmentT = AddPanel(new CBuyPanel(this, "BUY EQUIPMENT", g_equipmentT, Count(g_equipmentT), "resource/UI/BuyEquipment_TER.res"));
-        m_equipmentCT = AddPanel(new CBuyPanel(this, "BUY EQUIPMENT", g_equipmentCT, Count(g_equipmentCT), "resource/UI/BuyEquipment_CT.res"));
+        m_pistolsT = AddPanel(new CBuyPanel(this, g_pistolsT, Count(g_pistolsT), "resource/UI/BuyPistols_TER.res"));
+        m_pistolsCT = AddPanel(new CBuyPanel(this, g_pistolsCT, Count(g_pistolsCT), "resource/UI/BuyPistols_CT.res"));
+        m_shotgunsT = AddPanel(new CBuyPanel(this, g_shotguns, Count(g_shotguns), "resource/UI/BuyShotguns_TER.res"));
+        m_shotgunsCT = AddPanel(new CBuyPanel(this, g_shotguns, Count(g_shotguns), "resource/UI/BuyShotguns_CT.res"));
+        m_riflesT = AddPanel(new CBuyPanel(this, g_riflesT, Count(g_riflesT), "resource/UI/BuyRifles_TER.res"));
+        m_riflesCT = AddPanel(new CBuyPanel(this, g_riflesCT, Count(g_riflesCT), "resource/UI/BuyRifles_CT.res"));
+        m_smgsT = AddPanel(new CBuyPanel(this, g_smgsT, Count(g_smgsT), "resource/UI/BuySubMachineguns_TER.res"));
+        m_smgsCT = AddPanel(new CBuyPanel(this, g_smgsCT, Count(g_smgsCT), "resource/UI/BuySubMachineguns_CT.res"));
+        m_machineGunsT = AddPanel(new CBuyPanel(this, g_machineGuns, Count(g_machineGuns), "resource/UI/BuyMachineguns_TER.res"));
+        m_machineGunsCT = AddPanel(new CBuyPanel(this, g_machineGuns, Count(g_machineGuns), "resource/UI/BuyMachineguns_CT.res"));
+        m_equipmentT = AddPanel(new CBuyPanel(this, g_equipmentT, Count(g_equipmentT), "resource/UI/BuyEquipment_TER.res"));
+        m_equipmentCT = AddPanel(new CBuyPanel(this, g_equipmentCT, Count(g_equipmentCT), "resource/UI/BuyEquipment_CT.res"));
         for (int depth = 0; depth < MAX_COMMAND_MENU_DEPTH; ++depth)
         {
             m_commandMenus[depth] = static_cast<CCommandMenuPanel*>(
@@ -1337,13 +1410,13 @@ public:
     {
         const BuyEntry* entries = 0; int count = 0;
         CCSMenuPanel* panel = PanelForMenu(menuId, entries, count);
-        if (!panel) return 0;
+        if (!panel || !panel->HasMenuButtons()) return 0;
         if (menuId == CS_MENU_TEAM)
             panel->RefreshBriefing();
         HideAllPanels(); setVisible(true); m_backdrop->setVisible(true);
         panel->setVisible(true); panel->requestFocus();
         panel->ResetClassPreview();
-        m_currentMenu = menuId; m_currentEntries = entries; m_currentEntryCount = count;
+        m_currentMenu = menuId;
         UpdateCursor(true); repaint(); return 1;
     }
 
@@ -1359,8 +1432,8 @@ public:
         CS16VGUI_Trace("VGUI1: viewport hide panels enter");
         // Keep the root viewport alive: GoldSrc renders the normal 3D frame
         // through this panel's paintBackground(), even when no menu is open.
-        HideAllPanels(); m_currentMenu = 0; m_currentEntries = 0;
-        m_currentEntryCount = 0; m_commandNode = 0; m_commandPage = 0;
+        HideAllPanels(); m_currentMenu = 0;
+        m_commandNode = 0; m_commandPage = 0;
         m_commandDepth = 0;
         UpdateCursor(false);
         CS16VGUI_Trace("VGUI1: viewport hide panels complete");
@@ -1399,6 +1472,9 @@ public:
     {
         if (m_currentMenu != CS_MENU_COMMAND || depth < 0 ||
             depth > m_commandDepth || slot < 0)
+            return;
+        if (m_commandMenus[depth]->GetSelectedSlot() == slot &&
+            (!opensSubmenu || (m_commandDepth > depth && m_commandAnchorRows[depth + 1] == slot)))
             return;
         m_commandMenus[depth]->SetSelectedSlot(slot);
         for (int i = depth + 1; i < MAX_COMMAND_MENU_DEPTH; ++i)
@@ -1439,13 +1515,16 @@ public:
         }
         if (m_currentMenu == CS_MENU_TEAM)
         {
+            const int slot = (keynum >= '1' && keynum <= '3') ? keynum - '1' : keynum - '2';
+            if (keynum != '0' && !m_teamMenu->CanChooseButton(slot))
+                return 0;
             switch (keynum) { case '1': PerformAction("jointeam 1\n", 0); return 1; case '2': PerformAction("jointeam 2\n", 0); return 1; case '3': PerformAction("jointeam 3\n", 0); return 1; case '5': PerformAction("jointeam 5\n", 0); return 1; case '6': PerformAction("jointeam 6\n", 0); return 1; case '0': PerformAction(0, 0); return 1; default: return 0; }
         }
         if (m_currentMenu == CS_MENU_CLASS_T || m_currentMenu == CS_MENU_CLASS_CT)
         {
             CCSMenuPanel* panel = m_currentMenu == CS_MENU_CLASS_T ? m_tClassMenu : m_ctClassMenu;
             const int slot = keynum - '1';
-            if (panel->CanChooseClass(slot))
+            if (slot < ClassChoiceCount && panel->CanChooseButton(slot))
             {
                 PerformAction(g_classCommands[slot], 0);
                 return 1;
@@ -1455,6 +1534,8 @@ public:
         }
         if (m_currentMenu == CS_MENU_BUY)
         {
+            if (keynum != '0' && !m_buyRoot->CanChooseButton(keynum - '1'))
+                return 0;
             switch (keynum) { case '1': PerformAction(0, CS_MENU_BUY_PISTOL); return 1; case '2': PerformAction(0, CS_MENU_BUY_SHOTGUN); return 1; case '3': PerformAction(0, CS_MENU_BUY_SMG); return 1; case '4': PerformAction(0, CS_MENU_BUY_RIFLE); return 1; case '5': PerformAction(0, CS_MENU_BUY_MACHINEGUN); return 1; case '6': PerformAction("primammo\n", 0); return 1; case '7': PerformAction("secammo\n", 0); return 1; case '8': PerformAction(0, CS_MENU_BUY_EQUIPMENT); return 1; case '0': PerformAction(0, 0); return 1; default: return 0; }
         }
         if (keynum == '9') { PerformAction(0, CS_MENU_BUY); return 1; }
@@ -1462,7 +1543,14 @@ public:
         if (keynum >= '1' && keynum <= '9')
         {
             const int index = keynum - '1';
-            if (m_currentEntries && index < m_currentEntryCount) { PerformAction(m_currentEntries[index].command, 0); return 1; }
+            const BuyEntry* entries = nullptr;
+            int count = 0;
+            CCSMenuPanel* panel = PanelForMenu(m_currentMenu, entries, count);
+            if (entries && index < count && panel && panel->CanChooseButton(index))
+            {
+                PerformAction(entries[index].command, 0);
+                return 1;
+            }
         }
         return 0;
     }
@@ -1498,12 +1586,28 @@ private:
         m_backdrop->setVisible(false);
         for (int i = 0; i < m_panelCount; ++i)
             m_panels[i]->setVisible(false);
+        for (int depth = 0; depth < MAX_COMMAND_MENU_DEPTH; ++depth)
+        {
+            if (m_commandMenus[depth])
+                m_commandMenus[depth]->ResetButtonsHover();
+        }
     }
     int ShowCommandNode(int node, int depth, int anchorRow, bool reset)
     {
+        int sw = 0, sh = 0;
+        CS16VGUI_GetScreenSize(&sw, &sh);
+        if (sw > 0 && sh > 0 && (sw != m_width || sh != m_height))
+        {
+            m_width = sw;
+            m_height = sh;
+            setBounds(0, 0, m_width, m_height);
+            m_backdrop->setSize(m_width, m_height);
+        }
+
         if (depth < 0 || depth >= MAX_COMMAND_MENU_DEPTH ||
-            !m_commandMenus[depth] || !m_commandMenus[depth]->Refresh(node, 0))
+            !m_commandMenus[depth] || !m_commandMenus[depth]->Refresh(node, 0, m_width, m_height))
             return 0;
+        const bool wasCommandMenu = m_currentMenu == CS_MENU_COMMAND;
         if (reset)
             HideAllPanels();
         else
@@ -1517,9 +1621,14 @@ private:
         m_commandNode = node;
         LayoutMenus(); setVisible(true);
         m_commandMenus[depth]->setVisible(true);
-        m_commandMenus[depth]->requestFocus();
-        m_currentMenu = CS_MENU_COMMAND; m_currentEntries = 0; m_currentEntryCount = 0;
-        m_commandPage = 0; UpdateCursor(true); repaint(); return 1;
+        m_currentMenu = CS_MENU_COMMAND;
+        m_commandPage = 0;
+        if (reset || !wasCommandMenu)
+        {
+            m_commandMenus[depth]->requestFocus();
+            UpdateCursor(true);
+        }
+        repaint(); return 1;
     }
 
     int CommandPanelDepth(CCSMenuPanel* panel) const
@@ -1549,33 +1658,41 @@ private:
     {
         for (int i = 0; i < m_panelCount; ++i)
         {
+            if (CommandPanelDepth(m_panels[i]) >= 0)
+                continue;
+
             int wide = 0, tall = 0; m_panels[i]->getSize(wide, tall);
-            const int commandDepth = CommandPanelDepth(m_panels[i]);
-            if (commandDepth >= 0)
+            int resourceX = 0, resourceY = 0;
+            if (m_panels[i]->GetResourcePosition(resourceX, resourceY))
             {
-                // The overview radar occupies the upper-left square. Anchor
-                // the command menu below it instead of covering the map.
-                int radarSize = m_width / 8;
-                if (radarSize < 180) radarSize = 180;
-                if (radarSize > 240) radarSize = 240;
-                int y = radarSize + 38;
-                for (int depth = 1; depth <= commandDepth; ++depth)
-                    y += LayoutValue(m_commandAnchorRows[depth] * 27);
-                m_panels[i]->setPos(LayoutValue(commandDepth * 139), y);
+                const int canvasX = CanvasOrigin(m_width, 640);
+                const int canvasY = CanvasOrigin(m_height, 480);
+                m_panels[i]->setPos(canvasX + resourceX, canvasY + resourceY);
+            }
+            else
+                m_panels[i]->setPos((m_width - wide) / 2,
+                    CanvasOrigin(m_height, 480) + LayoutValue(20));
+        }
+
+        CS16CommandMenuBox placed[MAX_COMMAND_MENU_DEPTH]{};
+        const int anchorY = CS16VGUI_GetCommandMenuAnchorY();
+        for (int depth = 0; depth < MAX_COMMAND_MENU_DEPTH; ++depth)
+        {
+            int wide = 0, tall = 0;
+            m_commandMenus[depth]->getSize(wide, tall);
+            if (depth == 0)
+            {
+                placed[0] = CS16_PlaceRootCommandMenu(
+                    anchorY, wide, tall, m_width, m_height, 4);
             }
             else
             {
-                int resourceX = 0, resourceY = 0;
-                if (m_panels[i]->GetResourcePosition(resourceX, resourceY))
-                {
-                    const int canvasX = CanvasOrigin(m_width, 640);
-                    const int canvasY = CanvasOrigin(m_height, 480);
-                    m_panels[i]->setPos(canvasX + resourceX, canvasY + resourceY);
-                }
-                else
-                    m_panels[i]->setPos((m_width - wide) / 2,
-                        CanvasOrigin(m_height, 480) + LayoutValue(20));
+                placed[depth] = CS16_PlaceSubCommandMenu(
+                    placed[depth - 1], m_commandAnchorRows[depth],
+                    m_commandMenus[depth - 1]->GetRowStep(),
+                    wide, tall, m_width, m_height, 4);
             }
+            m_commandMenus[depth]->setPos(placed[depth].x, placed[depth].y);
         }
     }
     void UpdateCursor(bool visible)
@@ -1586,8 +1703,7 @@ private:
     }
 
     int m_width, m_height, m_currentMenu, m_team;
-    const BuyEntry* m_currentEntries;
-    int m_currentEntryCount, m_commandNode, m_commandPage, m_commandDepth;
+    int m_commandNode, m_commandPage, m_commandDepth;
     CMenuBackdrop* m_backdrop;
     CCSMenuPanel* m_panels[24]; int m_panelCount;
     CCSMenuPanel *m_teamMenu, *m_tClassMenu, *m_ctClassMenu, *m_buyRoot;
@@ -1600,9 +1716,14 @@ private:
 
 void CMenuActionSignal::actionPerformed(vgui::Panel*) { m_viewport->PerformAction(m_command, m_targetMenu); }
 void CCommandSlotSignal::actionPerformed(vgui::Panel*) { m_viewport->PerformCommandSlot(m_depth, m_slot); }
-void CUnicodeCommandButton::cursorEntered(vgui::Panel* panel)
+void CUnicodeCommandButton::cursorMoved(int, int, vgui::Panel*)
 {
-    CCSMenuButton::cursorEntered(panel);
+    if (EnterHover() && m_viewport)
+        m_viewport->HoverCommandSlot(m_depth, m_slot, m_opensSubmenu);
+}
+void CUnicodeCommandButton::cursorEntered(vgui::Panel*)
+{
+    EnterHover();
     if (m_viewport)
         m_viewport->HoverCommandSlot(m_depth, m_slot, m_opensSubmenu);
 }

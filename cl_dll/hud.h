@@ -582,6 +582,9 @@ public:
 	float m_flShutoffTime;
 	int m_fWaitingForMore;
 
+private:
+	void ShowTextMenu(int slots, int displayTime, bool needMore, const char* chunk);
+	int m_textMenuId = 0;
 };
 
 //

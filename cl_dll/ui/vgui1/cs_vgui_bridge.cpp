@@ -41,10 +41,9 @@ namespace
 bool g_vguiInitialized = false;
 bool g_menuCursorVisible = false;
 bool g_scoreboardCursorVisible = false;
-bool g_vguiDisabledForSession = false;
 bool g_vguiCommandsRegistered = false;
 bool g_commandMenuPressed = false;
-float g_commandMenuOpenTime = 0.0f;
+double g_commandMenuOpenTime = 0.0;
 double g_settingsCloseTime = -1.0;
 
 double SettingsTime()
@@ -62,9 +61,9 @@ bool CS16VGUI_IsEnabledByCvar()
 
 enum
 {
-    MAX_COMMAND_MENU_ITEMS = 128,
-    MAX_COMMAND_MENU_NODES = 32,
-    MAX_COMMAND_MENU_NODE_ITEMS = 32
+    MAX_COMMAND_MENU_ITEMS = 512,
+    MAX_COMMAND_MENU_NODES = 128,
+    MAX_COMMAND_MENU_NODE_ITEMS = 64
 };
 
 struct CommandMenuItem
@@ -246,12 +245,17 @@ void ParseCommandMenuFile(void)
         cursor += 3;
     int currentNode = 0;
     int lastItem = -1;
+    int skippedBraceDepth = 0;
 
     while ((cursor = gEngfuncs.COM_ParseFile(cursor, token)) != NULL && token[0])
     {
         if (!strcmp(token, "{"))
         {
-            if (lastItem >= 0 && g_commandMenuItems[lastItem].childNode < 0)
+            if (skippedBraceDepth > 0)
+            {
+                ++skippedBraceDepth;
+            }
+            else if (lastItem >= 0 && g_commandMenuItems[lastItem].childNode < 0)
             {
                 const int child = CreateCommandMenuNode(currentNode);
                 if (child >= 0)
@@ -259,14 +263,28 @@ void ParseCommandMenuFile(void)
                     g_commandMenuItems[lastItem].childNode = child;
                     currentNode = child;
                 }
+                else
+                {
+                    ++skippedBraceDepth;
+                }
+            }
+            else
+            {
+                ++skippedBraceDepth;
             }
             continue;
         }
 
         if (!strcmp(token, "}"))
         {
-            if (currentNode > 0)
+            if (skippedBraceDepth > 0)
+            {
+                --skippedBraceDepth;
+            }
+            else if (currentNode > 0)
+            {
                 currentNode = g_commandMenuNodes[currentNode].parentNode;
+            }
             lastItem = -1;
             continue;
         }
@@ -276,38 +294,38 @@ void ParseCommandMenuFile(void)
         bool toggle = false;
         bool custom = false;
 
-        if (!stricmp(token, "CUSTOM"))
+        for (;;)
         {
-            custom = true;
-            cursor = gEngfuncs.COM_ParseFile(cursor, token);
-            if (!cursor)
+            if (!stricmp(token, "CUSTOM"))
+            {
+                custom = true;
+            }
+            else if (!stricmp(token, "MAP"))
+            {
+                cursor = gEngfuncs.COM_ParseFile(cursor, token);
+                if (!cursor)
+                    break;
+                CopyCommandMenuText(mapName, sizeof(mapName), token);
+            }
+            else if (!strnicmp(token, "TEAM", 4))
+            {
+                teamOnly = atoi(token + 4);
+            }
+            else if (!strnicmp(token, "TOGGLE", 6))
+            {
+                toggle = true;
+            }
+            else
+            {
                 break;
-        }
-        else if (!stricmp(token, "MAP"))
-        {
-            cursor = gEngfuncs.COM_ParseFile(cursor, token);
-            if (!cursor)
-                break;
-            CopyCommandMenuText(mapName, sizeof(mapName), token);
+            }
 
             cursor = gEngfuncs.COM_ParseFile(cursor, token);
             if (!cursor)
                 break;
         }
-        else if (!strnicmp(token, "TEAM", 4))
-        {
-            teamOnly = atoi(token + 4);
-            cursor = gEngfuncs.COM_ParseFile(cursor, token);
-            if (!cursor)
-                break;
-        }
-        else if (!strnicmp(token, "TOGGLE", 6))
-        {
-            toggle = true;
-            cursor = gEngfuncs.COM_ParseFile(cursor, token);
-            if (!cursor)
-                break;
-        }
+        if (!cursor || !token[0])
+            break;
 
         char boundKeyText[16];
         CopyCommandMenuText(boundKeyText, sizeof(boundKeyText), token);
@@ -322,6 +340,14 @@ void ParseCommandMenuFile(void)
         if (!cursor)
             break;
 
+        if (skippedBraceDepth > 0)
+        {
+            if (!strcmp(command, "{"))
+                ++skippedBraceDepth;
+            lastItem = -1;
+            continue;
+        }
+
         // The stock GoldSrc viewport implements !CHANGETEAM as a custom
         // generated submenu. Reuse CS's normal command here so the existing
         // VGUI team panel is opened instead of sending an unknown ! command.
@@ -334,13 +360,24 @@ void ParseCommandMenuFile(void)
             !strcmp(command, "{") ? "" : command,
             mapName, teamOnly, toggle);
 
-        if (lastItem >= 0 && !strcmp(command, "{"))
+        if (!strcmp(command, "{"))
         {
-            const int child = CreateCommandMenuNode(currentNode);
-            if (child >= 0)
+            if (lastItem >= 0)
             {
-                g_commandMenuItems[lastItem].childNode = child;
-                currentNode = child;
+                const int child = CreateCommandMenuNode(currentNode);
+                if (child >= 0)
+                {
+                    g_commandMenuItems[lastItem].childNode = child;
+                    currentNode = child;
+                }
+                else
+                {
+                    ++skippedBraceDepth;
+                }
+            }
+            else
+            {
+                ++skippedBraceDepth;
             }
         }
     }
@@ -492,10 +529,13 @@ void CS16VGUI_CommandMenuPress_f()
         return;
     }
 
+    if (CS16VGUI2_IsMenuVisible() || CS16VGUI2_IsSettingsVisible())
+        CS16VGUI2_HideMenu();
+
     if (CS16VGUI_ImplShowCommandMenu())
     {
         g_commandMenuPressed = true;
-        g_commandMenuOpenTime = gHUD.m_flTime;
+        g_commandMenuOpenTime = SettingsTime();
         CS16_StartupTrace("VGUI1: command menu press complete");
     }
 #endif
@@ -508,7 +548,7 @@ void CS16VGUI_CommandMenuRelease_f()
         return;
 
     g_commandMenuPressed = false;
-    if ((gHUD.m_flTime - g_commandMenuOpenTime) >= 0.3f)
+    if ((SettingsTime() - g_commandMenuOpenTime) >= 0.3)
         CS16VGUI_ImplReleaseCommandMenu();
 #endif
 }
@@ -585,6 +625,20 @@ extern "C" int CS16VGUI_CommandMenuGetItem(int node, int visibleIndex,
 extern "C" void CS16VGUI_CommandMenuExecute(int itemIndex)
 {
     ExecuteCommandMenuItem(itemIndex);
+}
+
+extern "C" int CS16VGUI_GetCommandMenuAnchorY(void)
+{
+    const int radarBottom = gHUD.m_Radar.GetBottomY();
+    return radarBottom > 0 ? radarBottom + 8 : 24;
+}
+
+extern "C" void CS16VGUI_GetScreenSize(int* width, int* height)
+{
+    if (width)
+        *width = ScreenWidth;
+    if (height)
+        *height = ScreenHeight;
 }
 
 extern "C" int CS16VGUI_LocalizeResourceText(const char* text, char* output, int outputSize)
@@ -1086,7 +1140,6 @@ extern "C" void CS16VGUI_Shutdown(void)
     CS16VGUI_ImplShutdown();
 #endif
     g_vguiInitialized = false;
-    g_vguiDisabledForSession = false;
     g_menuCursorVisible = false;
     g_scoreboardCursorVisible = false;
     g_iVisibleMouse = 0;
@@ -1115,15 +1168,19 @@ extern "C" void CS16VGUI_ResetSession(void)
 #endif
     ResetCommandMenuData();
     g_commandMenuPressed = false;
-    g_commandMenuOpenTime = 0.0f;
+    g_commandMenuOpenTime = 0.0;
     g_settingsCloseTime = -1.0;
-    g_vguiDisabledForSession = false;
     CS16VGUI_HideMenu();
+}
+
+extern "C" int CS16VGUI_IsVGUI1Ready(void)
+{
+    return g_vguiInitialized;
 }
 
 extern "C" int CS16VGUI_IsAvailable(void)
 {
-    if (g_vguiDisabledForSession || !CS16VGUI_IsEnabledByCvar())
+    if (!CS16VGUI_IsEnabledByCvar())
         return 0;
 
     if (CS16VGUI2_IsViewportReady())
@@ -1144,7 +1201,7 @@ extern "C" int CS16VGUI_ShowMenu(int menuId)
 
     const int normalizedTeam = team == TEAM_CT ? TEAM_CT : TEAM_TERRORIST;
     CS16VGUI2_SetTeam(normalizedTeam);
-    if (!g_vguiDisabledForSession && CS16VGUI_IsEnabledByCvar() &&
+    if (CS16VGUI_IsEnabledByCvar() &&
         CS16VGUI2_IsViewportReady() && CS16VGUI2_ShowMenu(menuId))
     {
         CS16_StartupTrace("VGUI2: show menu complete");
@@ -1177,7 +1234,7 @@ extern "C" int CS16VGUI_ShowMenu(int menuId)
 extern "C" int CS16VGUI_IsMenuVisible(void)
 {
     if (CS16VGUI2_IsSettingsVisible() ||
-        (!g_vguiDisabledForSession && CS16VGUI_IsEnabledByCvar() && CS16VGUI2_IsMenuVisible()))
+        (CS16VGUI_IsEnabledByCvar() && CS16VGUI2_IsMenuVisible()))
         return 1;
 
 #if defined(_CS16CLIENT_ENABLE_VGUI1)
@@ -1202,7 +1259,7 @@ extern "C" int CS16VGUI_CloseSettingsByBinding(const char* key)
 
 extern "C" int CS16VGUI_GetCurrentMenu(void)
 {
-    if (!g_vguiDisabledForSession && CS16VGUI_IsEnabledByCvar() &&
+    if (CS16VGUI_IsEnabledByCvar() &&
         CS16VGUI2_IsViewportReady() && CS16VGUI2_IsMenuVisible())
         return CS16VGUI2_GetCurrentMenu();
 
@@ -1250,16 +1307,10 @@ extern "C" void CS16VGUI_HideMenu(void)
 #endif
 }
 
-extern "C" void CS16VGUI_DisableForSession(void)
-{
-    g_vguiDisabledForSession = true;
-    CS16VGUI_HideMenu();
-}
-
 extern "C" int CS16VGUI_KeyInput(int down, int keynum, const char* currentBinding)
 {
     if ((CS16VGUI2_IsSettingsVisible() ||
-        (!g_vguiDisabledForSession && CS16VGUI_IsEnabledByCvar())) &&
+        (CS16VGUI_IsEnabledByCvar())) &&
         CS16VGUI2_KeyInput(down, keynum, currentBinding))
     {
         if (down && keynum == 27)

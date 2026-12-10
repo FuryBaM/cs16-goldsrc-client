@@ -68,6 +68,7 @@ void CHudMenu::Reset(void)
 {
 	g_szPrelocalisedMenuString[0] = 0;
 	m_fWaitingForMore = FALSE;
+	m_textMenuId = 0;
 }
 
 int CHudMenu::VidInit(void)
@@ -361,6 +362,12 @@ int CHudMenu::MsgFunc_ShowMenu(const char* pszName, int iSize, void* pbuf)
 	if (reader.Bad())
 		return 0;
 
+	ShowTextMenu(validSlots, DisplayTime, NeedMore != 0, chunk);
+	return 1;
+}
+
+void CHudMenu::ShowTextMenu(int validSlots, int DisplayTime, bool NeedMore, const char* chunk)
+{
 	CS16VGUI_HideMenu();
 	m_bitsValidSlots = validSlots;
 
@@ -396,8 +403,11 @@ int CHudMenu::MsgFunc_ShowMenu(const char* pszName, int iSize, void* pbuf)
 			}
 		}
 
-		m_fMenuDisplayed = 1;
-		m_iFlags |= HUD_ACTIVE;
+		m_fMenuDisplayed = !NeedMore;
+		if (m_fMenuDisplayed)
+			m_iFlags |= HUD_ACTIVE;
+		else
+			m_iFlags &= ~HUD_ACTIVE;
 	}
 	else
 	{
@@ -406,13 +416,8 @@ int CHudMenu::MsgFunc_ShowMenu(const char* pszName, int iSize, void* pbuf)
 	}
 
 	m_fWaitingForMore = NeedMore;
-
-	return 1;
 }
 
-// Route supported stock CS menu IDs to the native VGUI2/VGUI1 viewport. If a menu is
-// not implemented yet, switch this session back to ShowMenu instead of leaving
-// the player stuck behind an invisible panel.
 int CHudMenu::MsgFunc_VGUIMenu(const char* pszName, int iSize, void* pbuf)
 {
 	BufferReader reader(pszName, pbuf, iSize);
@@ -420,9 +425,10 @@ int CHudMenu::MsgFunc_VGUIMenu(const char* pszName, int iSize, void* pbuf)
 	const int slots = reader.Remaining() > 0 ? reader.ReadShort() : m_bitsValidSlots;
 	if (reader.Bad())
 		return 0;
-	m_bitsValidSlots = slots;
 	if (CS16VGUI_ShowMenu(menu))
 	{
+		Reset();
+		m_bitsValidSlots = slots;
 		if (menu == 26 || menu == 27)
 			CS16_SetClassSelectionPending(menu);
 		m_fMenuDisplayed = 0;
@@ -430,10 +436,28 @@ int CHudMenu::MsgFunc_VGUIMenu(const char* pszName, int iSize, void* pbuf)
 		return 1;
 	}
 
-	CS16VGUI_DisableForSession();
-	gEngfuncs.Cvar_SetValue("_vgui_menus", 0.0f);
+	// Some servers attach the old-style text after the ID and slot mask.
+	// The stock packet can contain a single space instead.
+	if (reader.Remaining() >= 3)
+	{
+		const int displayTime = reader.ReadChar();
+		const bool needMore = reader.ReadByte() != 0;
+		const char* text = reader.ReadString();
+		if (!reader.Bad() && slots &&
+			(text[strspn(text, " \t\r\n")] || (m_fWaitingForMore && m_textMenuId == menu)))
+		{
+			if (m_textMenuId != menu)
+				Reset();
+			m_textMenuId = menu;
+			ShowTextMenu(slots, displayTime, needMore, text);
+			return 1;
+		}
+	}
+
+	Reset();
+	ShowTextMenu(0, -1, false, "");
 	gEngfuncs.Con_Printf(
-		"[CS16 GoldSrc] Rejected VGUIMenu %d; text menus are now enabled. Reopen the menu.\n",
+		"[CS16 GoldSrc] VGUIMenu %d is unavailable and the server supplied no fallback text.\n",
 		menu);
 
 	return 1;
@@ -441,6 +465,7 @@ int CHudMenu::MsgFunc_VGUIMenu(const char* pszName, int iSize, void* pbuf)
 
 int CHudMenu::MsgFunc_BuyClose(const char*, int, void*)
 {
+	Reset();
 	CS16VGUI_HideMenu();
 	m_fMenuDisplayed = 0;
 	m_iFlags &= ~HUD_ACTIVE;
