@@ -29,6 +29,8 @@ The following foundation is already in place:
 - [x] UTF-8/CP1251-aware HUD and menu text rendering.
 - [x] Steam avatars and Rich Presence.
 - [x] Optional Discord Rich Presence.
+- [x] In-game client settings, including configurable weapon bob and
+  independently adjustable strafe lean.
 
 ## Phase 1 — Stabilization
 
@@ -38,7 +40,10 @@ Goal: make the existing feature set dependable before expanding it.
   startup, local play, dedicated connection, map change, reconnect, and shutdown.
 - [ ] Test every stock weapon for firing, reload, recoil, animation, sound, and
   prediction reconciliation under latency and packet loss.
-- [ ] Fix or replace the broken `CL_MuzzleFlash` path.
+- [x] Restore `CL_MuzzleFlash` on Steam GoldSrc.
+  [v2026.12.06 release notes](https://github.com/FuryBaM/cs16-goldsrc-client/releases/tag/v2026.12.06)
+- [x] Fix the VGUI1 shutdown crash when applying a resolution change through
+  Options → Video.
 - [x] Audit active server-message readers for malformed or truncated payloads
   and make failure behavior deterministic.
 - [x] Match the stock Steam client's `HudTextPro` and `HudTextArgs` behavior
@@ -49,6 +54,7 @@ Goal: make the existing feature set dependable before expanding it.
   `HealthInfo` supplies the scoreboard's HP column.
 - [x] Remove the unused `numericalmenu`, `numericalmenu_clientonly`, and
   `checkscoreboard` client variables.
+- [x] Release cached avatar and HUD textures on VGUI2 viewport shutdown.
 - [ ] Verify repeated map changes and reconnects do not leak VGUI panels, Steam
   avatar textures, temporary entities, or Discord handles.
 
@@ -60,19 +66,28 @@ flow.
 - [ ] Inventory every stock `VGUIMenu` ID emitted by Counter-Strike 1.6.
 - [ ] Implement the remaining stock VGUI menus or document why a text-menu
   fallback is required.
-- [ ] Keep an unsupported menu local to that menu instead of disabling VGUI
-  menus for the entire session where possible.
-- [ ] Replace hard-coded English menu labels with stock localization tokens.
+- [x] Keep an unsupported `VGUIMenu` fallback local to that menu ID and show
+  legacy text when the server supplies it.
+- [x] Load the team, class, and buy menus from stock resources and localization
+  tokens.
+- [x] Load client settings and scoreboard strings from editable EN/RU `.res`
+  files and support custom translations. Keep built-in English for those
+  client UI strings when a translation is missing.
+- [ ] Replace remaining hard-coded labels, including those in the VGUI1
+  command-menu fallback, with stock localization tokens where available.
+- [x] Use right-click to go back in the buy menu and consume the click so it
+  cannot trigger secondary fire.
 - [ ] Validate mouse, keyboard, number-key, Escape, Back, autobuy, and rebuy
-  behavior for every menu.
+  behavior for every menu. Check unsupported `VGUIMenu` IDs with and without
+  server-supplied fallback text.
 - [ ] Test VGUI1 and VGUI2 layouts at 4:3, 16:9, 16:10, and ultrawide
   resolutions.
 - [ ] Remove hard-coded HUD decoration colors and move them into a theme or
   resource definition.
-- [ ] Define predictable handling for plain-text and HTML MOTDs without
-  displaying raw markup.
+- [x] Format plain-text and HTML MOTDs as readable text in the legacy HUD.
+- [x] Check scoreboard and team roster layout in a local 16×16 bot match.
 - [ ] Verify scoreboard, radar, spectator cards, voice indicators, and Steam
-  avatars with full 32-player servers.
+  avatars with 32 human players on a full server.
 
 ## Phase 3 — Compatibility and diagnostics
 
@@ -82,9 +97,12 @@ Goal: make failures diagnosable and isolate engine-version differences.
   Windows versions, and common server configurations.
 - [ ] Test clean installs with missing optional VGUI2, Steam, and Discord
   interfaces to confirm graceful fallback.
-- [ ] Add a concise runtime diagnostics command that reports ABI, viewport,
-  prediction, Steam, Discord, and active fallback status.
-- [ ] Make startup tracing opt-in for release builds and keep logs bounded.
+- [x] Add `cs_client_status` to report the viewport, active menu renderer,
+  Steam, Discord, HUD styles, and crosshair settings.
+  [Diagnostic commands](docs/steam-smoke-test.md#bug-reports)
+- [ ] Extend runtime diagnostics to include the ABI and prediction state.
+- [x] Compile startup tracing into Debug Win32 builds only.
+- [ ] Bound debug trace log growth during long-running sessions.
 - [ ] Validate localization with English, Russian, UTF-8, and CP1251 server text.
 - [ ] Test demo recording/playback, spectator transitions, HLTV, and reconnects.
 - [ ] Decide whether the CS:CZDS-only `EV_CreateExplo` event should be
@@ -95,17 +113,25 @@ Goal: make failures diagnosable and isolate engine-version differences.
 
 Goal: reduce the cost and risk of future changes.
 
-- [ ] Separate client-required sources from inherited HLSDK server/tool code in
-  project organization and documentation.
-- [ ] Document the ownership and adaptation status of upstream-derived files.
+- [x] Build the client in a dedicated Win32 solution.
+- [ ] Finish separating client-required code from inherited HLSDK server and
+  tool sources, and document the shared build inputs.
+- [x] Document the upstream revision, local file mapping, and Steam-specific
+  adaptations for prediction. [Prediction upstream](docs/upstream-prediction.md)
+- [ ] Document the ownership and adaptation status of the remaining
+  upstream-derived files.
 - [ ] Define a review procedure for syncing prediction and shared-weapon fixes
   without overwriting Steam-specific adaptations.
-- [ ] Enable a warning baseline for project-owned code and prevent new warnings
-  from entering CI.
-- [ ] Add focused tests for message parsing, localization conversion, menu
-  routing, and resource parsing.
-- [ ] Add Debug and Release CI coverage while keeping Release Win32 ABI
-  verification mandatory.
+- [x] Fix Win32 compiler warnings, including `C4018` in
+  `public/pman_triangleffect.h`. Release CI builds with zero warnings.
+  [Win32 CI run](https://github.com/FuryBaM/cs16-goldsrc-client/actions/runs/48544887376)
+- [ ] Enforce a warning baseline for project-owned code in CI.
+- [x] Run focused unit tests for message decoding, crosshair codes,
+  localization resources and formatting, and voice mute persistence in
+  Release Win32 CI. [Client unit tests](docs/steam-smoke-test.md#client-unit-tests)
+- [ ] Add coverage for menu routing and remaining VGUI resource parsers.
+- [ ] Add Debug Win32 CI coverage alongside the required Release Win32
+  build and ABI verification.
 - [ ] Document contribution, coding-style, regression-report, and release
   procedures.
 
@@ -113,8 +139,13 @@ Goal: reduce the cost and risk of future changes.
 
 Version 1.0 is ready when all of the following are true:
 
-- [ ] Release Win32 builds reproducibly and passes the export/import verifier.
-- [ ] The client completes the smoke-test matrix without crashes or stuck input.
+- [x] Release Win32 builds from a clean CI checkout and passes the
+  export/import verifier.
+- [ ] Confirm Release Win32 build reproducibility across independent clean builds.
+- [ ] The release candidate completes the full smoke-test matrix without
+  crashes or stuck input. The v2026.12.10 DLL passed startup, local play,
+  loopback dedicated play, scoreboard, map change, reconnect, and shutdown
+  on Steam GoldSrc build 10210.
 - [ ] Stock weapons and grenades pass prediction and event regression testing.
 - [ ] Stock team, class, buy, scoreboard, radar, voice, and spectator flows work.
 - [ ] Unsupported optional interfaces fall back without breaking the session.
@@ -140,5 +171,6 @@ Version 1.0 is ready when all of the following are true:
 
 Keep this file focused on milestones and release criteria. Concrete defects and
 small implementation tasks should be tracked as GitHub issues and linked from
-the relevant phase. Mark an item complete only after the corresponding behavior
-has been tested in the original Steam GoldSrc engine.
+the relevant phase. Track implementation separately when runtime validation
+is still pending. Mark runtime checks complete only after testing in the
+original Steam GoldSrc engine.
