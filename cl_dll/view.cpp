@@ -60,7 +60,7 @@ extern cvar_t* cl_vsmoothing;
 #define CAM_MODE_FOCUS		2
 
 vec3_t v_origin, v_angles, v_cl_angles, v_sim_org, v_lastAngles, ev_punchangle;
-Vector dead_viewangles(0, 0, 0); // fake viewangles, for fixing
+Vector dead_viewangles(0, 0, 0);
 float  v_frametime, v_lastDistance;
 float  v_cameraRelaxAngle = 5.0f;
 float  v_cameraFocusAngle = 35.0f;
@@ -1744,7 +1744,8 @@ void V_CalcSpectatorRefdef(struct ref_params_s* pparams)
 	VectorCopy(pparams->viewangles, v_angles);
 	VectorCopy(pparams->vieworg, v_origin);
 
-	if ((g_iUser1 == OBS_IN_EYE || gHUD.m_Spectator.m_pip->value == INSET_IN_EYE) && ent)
+	if ((g_iUser1 == OBS_IN_EYE || gHUD.m_Spectator.m_pip->value == INSET_IN_EYE) &&
+		ent && ent->player && ent->model)
 	{
 		// calculate player velocity
 		float timeDiff = ent->curstate.msg_time - ent->prevstate.msg_time;
@@ -1752,7 +1753,7 @@ void V_CalcSpectatorRefdef(struct ref_params_s* pparams)
 		if (timeDiff > 0)
 		{
 			vec3_t distance;
-			VectorSubtract(ent->prevstate.origin, ent->curstate.origin, distance);
+			VectorSubtract(ent->curstate.origin, ent->prevstate.origin, distance);
 			VectorScale(distance, 1 / timeDiff, distance);
 
 			velocity[0] = velocity[0] * 0.9f + distance[0] * 0.1f;
@@ -1804,7 +1805,10 @@ void V_CalcSpectatorRefdef(struct ref_params_s* pparams)
 		}
 		else
 		{
-			// only get viewangles from entity
+			// Keep the main first-person view at the rendered player's position.
+			if (g_iUser1 == OBS_IN_EYE)
+				VectorCopy(ent->origin, pparams->simorg);
+
 			VectorCopy(ent->angles, pparams->cl_viewangles);
 			pparams->cl_viewangles[PITCH] *= -3.0f;	// see CL_ProcessEntityUpdate()
 		}
@@ -1975,12 +1979,13 @@ void V_CalcThirdPersonRefdef(ref_params_t* pparams)
 	pitch /= -3.0;
 
 	cl_entity_t* ent = gEngfuncs.GetLocalPlayer();
-
-	// slam local player's pitch value
-	ent->angles[PITCH] = pitch;
-	ent->curstate.angles[PITCH] = pitch;
-	ent->prevstate.angles[PITCH] = pitch;
-	ent->latched.prevangles[PITCH] = pitch;
+	if (ent && pparams->health > 0)
+	{
+		ent->angles[PITCH] = pitch;
+		ent->curstate.angles[PITCH] = pitch;
+		ent->prevstate.angles[PITCH] = pitch;
+		ent->latched.prevangles[PITCH] = pitch;
+	}
 }
 
 void CL_DLLEXPORT V_CalcRefdef(struct ref_params_s* pparams)
@@ -1991,9 +1996,12 @@ void CL_DLLEXPORT V_CalcRefdef(struct ref_params_s* pparams)
 		CS16_StartupTrace("V_CalcRefdef: enter");
 
 	const bool thirdPerson = CL_IsThirdPerson() != 0;
-	const bool localView = !pparams->intermission && !g_iUser1 && !thirdPerson &&
+	const bool livingLocalView = !pparams->intermission && !g_iUser1 &&
 		!pparams->spectator && pparams->health > 0 &&
 		pparams->viewentity == pparams->playernum + 1;
+	const bool localView = livingLocalView && !thirdPerson;
+	if (livingLocalView)
+		VectorCopy(pparams->cl_viewangles, dead_viewangles);
 	if (!localView)
 	{
 		runViewmodelBob = {};

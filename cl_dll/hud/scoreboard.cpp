@@ -742,7 +742,7 @@ int CHudScoreboard :: DrawScoreboard( float fTime )
 
 	// print the heading line
 
-	const bool layered = m_bShowscoresHeld && !m_bForceDraw && CS16VGUI2_BeginHudScoreboard();
+	const bool layered = !m_bForceDraw && CS16VGUI2_BeginHudScoreboard();
 	if ( layered )
 	{
 		const int wide = xend - xstart;
@@ -1069,7 +1069,7 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 			if( team && stricmp( team, "SPECTATOR" ))
 			{
 				// draw bomb( if player have the bomb )
-				if( g_PlayerExtraInfo[best_player].dead )
+				if( isDead )
 					DrawUtils::DrawHudString( ATTRIB_POS_START(), textY, ATTRIB_POS_END(), "Dead", r, g, b );
 				else if( g_PlayerExtraInfo[best_player].has_c4 )
 					DrawUtils::DrawHudString( ATTRIB_POS_START(), textY, ATTRIB_POS_END(), "Bomb", r, g, b );
@@ -1082,7 +1082,7 @@ int CHudScoreboard :: DrawPlayers( int ypos, int rowHeight, int textHeight, int 
 			DrawUtils::DrawHudString( ATTRIB_POS_START(), textY, ATTRIB_POS_END(), gEngfuncs.PlayerInfo_ValueForKey( best_player, "cscl_ver" ),  r, g, b );
 		}
 
-		if ( g_PlayerExtraInfo[best_player].sb_health >= 0 && !g_PlayerExtraInfo[best_player].dead )
+		if ( g_PlayerExtraInfo[best_player].sb_health >= 0 && !isDead )
 		{
 			if ( gHUD.m_pShowHealth->value )
 			{
@@ -1281,6 +1281,9 @@ int CHudScoreboard :: MsgFunc_TeamScore( const char *pszName, int iSize, void *p
 
 void CHudScoreboard :: DeathMsg( int killer, int victim )
 {
+	if (victim > 0 && victim <= MAX_PLAYERS)
+		g_PlayerExtraInfo[victim].dead = true;
+
 	// if we were the one killed,  or the world killed us, set the scoreboard to indicate suicide
 	if ( victim == m_iPlayerNum || killer == 0 )
 	{

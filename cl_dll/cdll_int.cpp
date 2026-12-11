@@ -345,6 +345,9 @@ void CL_DLLEXPORT HUD_PlayerMove(struct playermove_s* ppmove, int server)
 	const bool traceThisCall = !tracedFirstMove || CS16_RuntimeTraceEnabled();
 	if (traceThisCall)
 		CS16_StartupTrace("HUD_PlayerMove: enter");
+	if (!server && !ppmove->spectator && ppmove->deadflag != DEAD_NO &&
+		(!ppmove->iuser1 || ppmove->iuser2 == ppmove->player_index + 1))
+		ppmove->dead = true;
 	PM_Move(ppmove, server);
 	if (traceThisCall)
 	{

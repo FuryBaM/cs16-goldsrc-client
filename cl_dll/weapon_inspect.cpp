@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bitset>
 #include <cctype>
 #include <cmath>
 #include <cstring>
@@ -12,6 +13,7 @@
 #include "demo_api.h"
 #include "Exports.h"
 #include "activity.h"
+#include "keydefs.h"
 #include "wpn_shared.h"
 #include "weapon_inspect.h"
 
@@ -26,9 +28,7 @@ constexpr double InspectEndBlendSeconds = 0.14;
 constexpr double KnifeAttackBlendSeconds = 0.07;
 constexpr double AttackCancelBlendSeconds = 0.10;
 constexpr double NormalSequenceBlendSeconds = 0.14;
-constexpr double ReloadInspectBufferSeconds = 0.20;
 constexpr double ShootSettleSeconds = 0.18;
-constexpr double MinInspectRestartSeconds = 0.04;
 constexpr double MaxRenderGapSeconds = 0.20;
 constexpr double WeaponStateMaxAgeSeconds = 0.25;
 constexpr int MaxInspectCandidates = 16;
@@ -113,7 +113,6 @@ struct InspectState
     const model_t* model = nullptr;
     const studiohdr_t* header = nullptr;
     int sequence = -1;
-    int candidateIndex = 0;
     int lastFrame = 0;
     float fps = 0.0f;
     double started = 0.0;
@@ -121,13 +120,20 @@ struct InspectState
     float lastEventFrame = -1.0f;
 };
 
+struct ViewAnimation
+{
+    int sequence = -1;
+    float animtime = 0.0f;
+    float frame = 0.0f;
+    float framerate = 1.0f;
+};
+
 struct ViewTrackState
 {
     const model_t* model = nullptr;
     const studiohdr_t* header = nullptr;
     int numBones = 0;
-    int sequence = -1;
-    float animtime = 0.0f;
+    ViewAnimation animation;
     double lastRenderTime = -1.0;
 };
 
@@ -151,8 +157,7 @@ InspectState g_inspect;
 ViewTrackState g_view;
 BlendState g_blend;
 CS16WeaponInspectWeaponState g_weapon;
-double g_pendingInspectUntil = -1.0;
-const model_t* g_pendingModel = nullptr;
+std::bitset<K_PAUSE + 1> g_inspectKeysDown;
 cvar_t* g_viewmodelBlendCvar = nullptr;
 
 float BlendWeight(double elapsed, double duration)
@@ -543,33 +548,19 @@ SeqKind ClassifySequence(const mstudioseqdesc_t* sequences, int count, int seque
     return ClassifyByMetadata(sequences, count, sequence, isKnife);
 }
 
-bool IsShotgunPumpSequence(const mstudioseqdesc_t* sequences, int count, int sequence, double now)
-{
-    if (!sequences || sequence < 0 || sequence >= count)
-        return false;
-    if (HasFreshWeaponState(now))
-    {
-        return (g_weapon.weaponId == kWeaponM3 && sequence == M3_PUMP) ||
-            (g_weapon.weaponId == kWeaponXM1014 && sequence == XM1014_PUMP);
-    }
-    char label[33]{};
-    ExtractLabel(sequences[sequence], label);
-    return ContainsI(label, "pump") || ContainsI(label, "after_reload");
-}
-
 bool IsCurrentKnife(double now)
 {
     return HasFreshWeaponState(now) && g_weapon.weaponId == kWeaponKnife;
 }
 
-double EstimateSeqFrame(const mstudioseqdesc_t& seq, const cl_entity_t* view, double time)
+double EstimateSeqFrame(const mstudioseqdesc_t& seq, const ViewAnimation& animation, double time)
 {
-    if (!view || seq.numframes <= 1)
+    if (seq.numframes <= 1)
         return 0.0;
-    const double dfdt = time < view->curstate.animtime
+    const double dfdt = time < animation.animtime
         ? 0.0
-        : (time - view->curstate.animtime) * view->curstate.framerate * seq.fps;
-    double f = (view->curstate.frame * (seq.numframes - 1)) / 256.0 + dfdt;
+        : (time - animation.animtime) * animation.framerate * seq.fps;
+    double f = (animation.frame * (seq.numframes - 1)) / 256.0 + dfdt;
     if (seq.flags & STUDIO_LOOPING)
     {
         const double span = seq.numframes - 1;
@@ -587,23 +578,16 @@ double EstimateSeqFrame(const mstudioseqdesc_t& seq, const cl_entity_t* view, do
 }
 
 bool IsSequenceFinished(const mstudioseqdesc_t* sequences, int count,
-    const cl_entity_t* view, double time)
+    const ViewAnimation& animation, double time)
 {
-    if (!sequences || !view || view->curstate.sequence < 0 || view->curstate.sequence >= count)
+    if (animation.sequence < 0 || animation.sequence >= count)
         return true;
-    const auto& seq = sequences[view->curstate.sequence];
+    const auto& seq = sequences[animation.sequence];
     if (seq.flags & STUDIO_LOOPING)
         return false;
     if (seq.numframes <= 1)
         return true;
-    return EstimateSeqFrame(seq, view, time) >= (seq.numframes - 1.05);
-}
-
-double ElapsedSinceAnimStart(const cl_entity_t* view, double time)
-{
-    if (!view)
-        return 0.0;
-    return time > view->curstate.animtime ? (time - view->curstate.animtime) : 0.0;
+    return EstimateSeqFrame(seq, animation, time) >= (seq.numframes - 1.05);
 }
 
 bool IsFragmentLabel(const char* label)
@@ -627,9 +611,17 @@ void AppendCandidate(int* items, int& count, int index)
 
 bool IsInspectVariantLabel(const char* label)
 {
-    if (ContainsI(label, "inspect") || ContainsI(label, "lookat"))
-        return true;
-    return false;
+    return ContainsI(label, "inspect") || ContainsI(label, "lookat") ||
+        ContainsI(label, "look_at");
+}
+
+bool IsInspectSequence(const mstudioseqdesc_t* sequences, int count, int index)
+{
+    if (index < 0 || index >= count)
+        return false;
+    char label[33]{};
+    ExtractLabel(sequences[index], label);
+    return IsInspectVariantLabel(label);
 }
 
 InspectCandidateList FindInspectCandidates(const mstudioseqdesc_t* sequences, int count)
@@ -695,21 +687,46 @@ bool IsWeaponUnsilenced(const mstudioseqdesc_t* sequences, int count,
     return ContainsI(label, "unsil");
 }
 
+ViewAnimation GameplayAnimation(const cl_entity_t* view, const studiohdr_t* header,
+    const mstudioseqdesc_t* sequences, double now)
+{
+    const auto& state = view->curstate;
+    if (!IsInspectSequence(sequences, header->numseq, state.sequence))
+        return {state.sequence, state.animtime, state.frame, state.framerate};
+
+    // Keep an interrupted gameplay animation moving on its original timeline.
+    if (g_view.model == view->model && g_view.header == header &&
+        g_view.lastRenderTime >= 0.0 && now >= g_view.lastRenderTime &&
+        now - g_view.lastRenderTime <= MaxRenderGapSeconds &&
+        g_view.animation.sequence >= 0 && g_view.animation.sequence < header->numseq)
+        return g_view.animation;
+
+    const bool unsilenced = IsWeaponUnsilenced(sequences, header->numseq, -1, now);
+    int idle = -1;
+    for (int i = 0; i < header->numseq; ++i)
+    {
+        if (IsInspectSequence(sequences, header->numseq, i) ||
+            ClassifySequence(sequences, header->numseq, i, now) != SeqKind::Idle)
+            continue;
+        if (idle < 0)
+            idle = i;
+        char label[33]{};
+        ExtractLabel(sequences[i], label);
+        if (ContainsI(label, "unsil") == unsilenced)
+            return {i, static_cast<float>(now)};
+    }
+    // Malformed custom models can have no idle. Use a neutral frame.
+    return {idle < 0 ? 0 : idle, static_cast<float>(now), 0.0f, 0.0f};
+}
+
 int SelectInspectSequence(const mstudioseqdesc_t* sequences, int count,
-    int curSequence, double now, bool advanceVariant, int& outCandidateIndex)
+    int curSequence, double now)
 {
     const InspectCandidateList candidates = FindInspectCandidates(sequences, count);
     const bool unsil = IsWeaponUnsilenced(sequences, count, curSequence, now);
-    const int* pool = (unsil && candidates.unsilCount > 0) ? candidates.unsil : candidates.standard;
-    const int poolCount = (unsil && candidates.unsilCount > 0) ? candidates.unsilCount : candidates.standardCount;
-    if (poolCount <= 0)
-        return -1;
-
-    int idx = 0;
-    if (advanceVariant && poolCount > 1)
-        idx = (g_inspect.candidateIndex + 1) % poolCount;
-    outCandidateIndex = idx;
-    return pool[idx];
+    if (unsil && candidates.unsilCount > 0)
+        return candidates.unsil[0];
+    return candidates.standardCount > 0 ? candidates.standard[0] : -1;
 }
 
 void StartBlend(double duration)
@@ -726,123 +743,27 @@ bool CanInspect()
         (!gEngfuncs.pDemoAPI || !gEngfuncs.pDemoAPI->IsPlayingback());
 }
 
-bool CanStartInspectNow(const cl_entity_t* view, const studiohdr_t* header,
-    const mstudioseqdesc_t* sequences, double now, bool* shouldBuffer)
+bool CanStartInspectNow(const mstudioseqdesc_t* sequences, int count,
+    const ViewAnimation& animation, double now)
 {
-    if (shouldBuffer)
-        *shouldBuffer = false;
-    if (!CanInspect() || !view || !view->model || !header || !sequences)
+    if (HasFreshWeaponState(now) && (g_weapon.zoomed || g_weapon.shieldDrawn ||
+        g_weapon.pinPulled || g_weapon.inReload || g_weapon.inSpecialReload))
         return false;
 
-    const int curSeq = view->curstate.sequence;
-    const SeqKind kind = ClassifySequence(sequences, header->numseq, curSeq, now);
-    const bool finished = IsSequenceFinished(sequences, header->numseq, view, now);
-
-    if (HasFreshWeaponState(now))
-    {
-        if (g_weapon.zoomed || g_weapon.shieldDrawn || g_weapon.pinPulled)
-            return false;
-
-        if (g_weapon.inReload || g_weapon.inSpecialReload)
-        {
-            if (shouldBuffer)
-                *shouldBuffer = true;
-            return false;
-        }
-
-        switch (kind)
-        {
-        case SeqKind::Idle:
-        case SeqKind::Draw:
-            return true;
-        case SeqKind::Reload:
-            if (IsShotgunPumpSequence(sequences, header->numseq, curSeq, now) && !finished)
-            {
-                if (shouldBuffer)
-                    *shouldBuffer = true;
-                return false;
-            }
-            return true;
-        case SeqKind::Silencer:
-        case SeqKind::Blocking:
-            return finished;
-        case SeqKind::FirearmShoot:
-        case SeqKind::KnifeAttack:
-            if (!finished && ElapsedSinceAnimStart(view, now) < ShootSettleSeconds)
-            {
-                if (shouldBuffer)
-                    *shouldBuffer = true;
-                return false;
-            }
-            return true;
-        case SeqKind::Other:
-            return finished || (g_inspect.active && g_inspect.model == view->model);
-        }
-        return false;
-    }
-
-    switch (kind)
+    switch (ClassifySequence(sequences, count, animation.sequence, now))
     {
     case SeqKind::Idle:
     case SeqKind::Draw:
         return true;
-    case SeqKind::Reload:
-        if (!finished)
-        {
-            if (shouldBuffer)
-                *shouldBuffer = true;
-            return false;
-        }
-        return true;
     case SeqKind::FirearmShoot:
     case SeqKind::KnifeAttack:
-        if (!finished && ElapsedSinceAnimStart(view, now) < ShootSettleSeconds)
-        {
-            if (shouldBuffer)
-                *shouldBuffer = true;
-            return false;
-        }
-        return true;
-    case SeqKind::Silencer:
-    case SeqKind::Blocking:
-        return finished;
-    case SeqKind::Other:
-        return finished;
+        return now - animation.animtime >= ShootSettleSeconds ||
+            IsSequenceFinished(sequences, count, animation, now);
+    default:
+        return IsSequenceFinished(sequences, count, animation, now);
     }
-    return false;
 }
 
-bool BeginInspect(const cl_entity_t* view, const studiohdr_t* header,
-    const mstudioseqdesc_t* sequences, double now, bool useNowAsStartTime)
-{
-    const bool restartingSameModel = g_inspect.active && g_inspect.model == view->model &&
-        g_inspect.header == header;
-    if (restartingSameModel && (g_inspect.pendingStart ||
-        (now >= g_inspect.started && (now - g_inspect.started) < MinInspectRestartSeconds)))
-        return true;
-
-    int candidateIdx = 0;
-    const int index = SelectInspectSequence(sequences, header->numseq,
-        view->curstate.sequence, now, restartingSameModel, candidateIdx);
-    if (index < 0)
-        return false;
-
-    const auto& seq = sequences[index];
-    g_inspect.active = true;
-    g_inspect.model = view->model;
-    g_inspect.header = header;
-    g_inspect.sequence = index;
-    g_inspect.candidateIndex = candidateIdx;
-    g_inspect.lastFrame = seq.numframes - 1;
-    g_inspect.fps = seq.fps;
-    g_inspect.started = useNowAsStartTime ? now : 0.0;
-    g_inspect.pendingStart = !useNowAsStartTime;
-    g_inspect.lastEventFrame = -1.0f;
-    g_pendingInspectUntil = -1.0;
-    g_pendingModel = nullptr;
-    StartBlend(InspectBlendInSeconds);
-    return true;
-}
 
 void PlayInspectEvents(const studiohdr_t* header, const mstudioseqdesc_t& seq,
     double currentFrame)
@@ -871,7 +792,7 @@ void PlayInspectEvents(const studiohdr_t* header, const mstudioseqdesc_t& seq,
     g_inspect.lastEventFrame = static_cast<float>(currentFrame);
 }
 
-void InspectCommand()
+void TryStartInspect()
 {
     if (!CanInspect() || !IEngineStudio.Mod_Extradata)
         return;
@@ -885,39 +806,71 @@ void InspectCommand()
     if (!sequences)
         return;
 
-    const double now = gEngfuncs.GetClientTime();
-    if (g_inspect.active && (g_inspect.model != view->model || g_inspect.header != header))
-        g_inspect = {};
-
-    bool shouldBuffer = false;
-    if (!CanStartInspectNow(view, header, sequences, now, &shouldBuffer))
+    if (g_inspect.active)
     {
-        if (shouldBuffer)
-        {
-            const InspectCandidateList candidates = FindInspectCandidates(sequences, header->numseq);
-            if (candidates.standardCount + candidates.unsilCount > 0)
-            {
-                g_pendingInspectUntil = now + ReloadInspectBufferSeconds;
-                g_pendingModel = view->model;
-            }
-        }
-        return;
+        if (g_inspect.model == view->model && g_inspect.header == header)
+            return;
+        g_inspect = {};
     }
 
-    BeginInspect(view, header, sequences, now, false);
+    const double now = gEngfuncs.GetClientTime();
+    const ViewAnimation animation = GameplayAnimation(view, header, sequences, now);
+    if (!CanStartInspectNow(sequences, header->numseq, animation, now))
+        return;
+
+    const int index = SelectInspectSequence(sequences, header->numseq, animation.sequence, now);
+    if (index < 0)
+        return;
+
+    g_inspect = {};
+    g_inspect.active = true;
+    g_inspect.model = view->model;
+    g_inspect.header = header;
+    g_inspect.sequence = index;
+    g_inspect.lastFrame = sequences[index].numframes - 1;
+    g_inspect.fps = sequences[index].fps;
+    g_inspect.pendingStart = true;
+    StartBlend(InspectBlendInSeconds);
 }
 
-void InspectReleaseCommand()
+
+void IgnoreInspectCommand()
 {
 }
 } // namespace
 
 void CS16WeaponInspect_Register()
 {
-    gEngfuncs.pfnAddCommand("inspect", InspectCommand);
-    gEngfuncs.pfnAddCommand("+lookatweapon", InspectCommand);
-    gEngfuncs.pfnAddCommand("-lookatweapon", InspectReleaseCommand);
+    // The command buffer has no source information. Only the key callback
+    // is allowed to start an inspect.
+    gEngfuncs.pfnAddCommand("inspect", IgnoreInspectCommand);
+    gEngfuncs.pfnAddCommand("+lookatweapon", IgnoreInspectCommand);
+    gEngfuncs.pfnAddCommand("-lookatweapon", IgnoreInspectCommand);
     g_viewmodelBlendCvar = gEngfuncs.pfnRegisterVariable("cl_viewmodel_blend", "1", FCVAR_ARCHIVE);
+}
+
+bool CS16WeaponInspect_OnKey(bool down, int key, const char* binding)
+{
+    if (key < 0 || key > K_PAUSE)
+        return false;
+    if (!down)
+    {
+        g_inspectKeysDown.reset(key);
+        return false;
+    }
+    if (!binding || (_stricmp(binding, "inspect") && _stricmp(binding, "+lookatweapon")))
+        return false;
+    if (!g_inspectKeysDown[key])
+    {
+        g_inspectKeysDown.set(key);
+        TryStartInspect();
+    }
+    return true;
+}
+
+void CS16WeaponInspect_ClearKeyStates()
+{
+    g_inspectKeysDown.reset();
 }
 
 void CS16WeaponInspect_Cancel()
@@ -925,14 +878,10 @@ void CS16WeaponInspect_Cancel()
     g_inspect = {};
     g_blend = {};
     g_view = {};
-    g_pendingInspectUntil = -1.0;
-    g_pendingModel = nullptr;
 }
 
 void CS16WeaponInspect_OnReloadPressed()
 {
-    g_pendingInspectUntil = -1.0;
-    g_pendingModel = nullptr;
     if (g_inspect.active)
     {
         g_inspect.active = false;
@@ -940,35 +889,23 @@ void CS16WeaponInspect_OnReloadPressed()
     }
 }
 
-void CS16WeaponInspect_OnButtons(int buttons, int pressedButtons)
+void CS16WeaponInspect_OnButtons(int pressedButtons)
 {
+    if (!g_inspect.active)
+        return;
+
     const double now = gEngfuncs.GetClientTime();
     const bool knife = IsCurrentKnife(now);
-
-    if (buttons & IN_ATTACK)
+    if (pressedButtons & IN_ATTACK)
     {
-        g_pendingInspectUntil = -1.0;
-        g_pendingModel = nullptr;
-        if (g_inspect.active && (pressedButtons & IN_ATTACK))
-        {
-            g_inspect.active = false;
-            StartBlend(knife ? KnifeAttackBlendSeconds : AttackCancelBlendSeconds);
-        }
+        g_inspect.active = false;
+        StartBlend(knife ? KnifeAttackBlendSeconds : AttackCancelBlendSeconds);
     }
-
-    if (pressedButtons & IN_ATTACK2)
+    else if ((pressedButtons & IN_ATTACK2) &&
+        (!HasFreshWeaponState(now) || g_weapon.hasSecondaryAnim))
     {
-        const bool meaningfulSecondary = !HasFreshWeaponState(now) || g_weapon.hasSecondaryAnim;
-        if (meaningfulSecondary)
-        {
-            g_pendingInspectUntil = -1.0;
-            g_pendingModel = nullptr;
-            if (g_inspect.active)
-            {
-                g_inspect.active = false;
-                StartBlend(knife ? KnifeAttackBlendSeconds : InspectCancelBlendSeconds);
-            }
-        }
+        g_inspect.active = false;
+        StartBlend(knife ? KnifeAttackBlendSeconds : InspectCancelBlendSeconds);
     }
 }
 
@@ -995,8 +932,15 @@ bool CS16WeaponInspect_Pose(const cl_entity_t* entity, const void* studioHeader,
 
     pose.trackViewPose = true;
 
-    const int curSeq = entity->curstate.sequence;
-    const float curAnimTime = entity->curstate.animtime;
+    const ViewAnimation animation = GameplayAnimation(entity, header, sequences, time);
+    const int curSeq = animation.sequence;
+    const float curAnimTime = animation.animtime;
+    if (IsInspectSequence(sequences, header->numseq, entity->curstate.sequence))
+    {
+        pose.sequence = curSeq;
+        pose.frame = static_cast<float>(EstimateSeqFrame(sequences[curSeq], animation, time));
+    }
+    pose.skipNativeBlend = IsInspectSequence(sequences, header->numseq, entity->latched.prevsequence);
     const bool modelChanged = g_view.model != entity->model || g_view.header != header ||
         g_view.numBones != header->numbones;
     const bool timeDiscontinuity = g_view.lastRenderTime >= 0.0 &&
@@ -1006,17 +950,11 @@ bool CS16WeaponInspect_Pose(const cl_entity_t* entity, const void* studioHeader,
     {
         if (timeDiscontinuity || g_inspect.model != entity->model || g_inspect.header != header)
             g_inspect = {};
-        if (timeDiscontinuity || g_pendingModel != entity->model)
-        {
-            g_pendingInspectUntil = -1.0;
-            g_pendingModel = nullptr;
-        }
         g_blend = {};
         g_view.model = entity->model;
         g_view.header = header;
         g_view.numBones = header->numbones;
-        g_view.sequence = curSeq;
-        g_view.animtime = curAnimTime;
+        g_view.animation = animation;
         g_view.lastRenderTime = time;
         pose.resetPoseCache = true;
 
@@ -1025,11 +963,10 @@ bool CS16WeaponInspect_Pose(const cl_entity_t* entity, const void* studioHeader,
     }
     else
     {
-        const bool seqChanged = curSeq != g_view.sequence ||
-            std::fabs(curAnimTime - g_view.animtime) > 0.0005f;
-        const int oldSeq = g_view.sequence;
-        g_view.sequence = curSeq;
-        g_view.animtime = curAnimTime;
+        const bool seqChanged = curSeq != g_view.animation.sequence ||
+            std::fabs(curAnimTime - g_view.animation.animtime) > 0.0005f;
+        const int oldSeq = g_view.animation.sequence;
+        g_view.animation = animation;
 
         if (seqChanged)
         {
@@ -1040,8 +977,6 @@ bool CS16WeaponInspect_Pose(const cl_entity_t* entity, const void* studioHeader,
                 {
                     g_inspect.active = false;
                     g_blend = {};
-                    g_pendingInspectUntil = -1.0;
-                    g_pendingModel = nullptr;
                 }
                 else if (kind != SeqKind::Idle)
                 {
@@ -1081,19 +1016,6 @@ bool CS16WeaponInspect_Pose(const cl_entity_t* entity, const void* studioHeader,
         {
             g_inspect.active = false;
             StartBlend(InspectCancelBlendSeconds);
-        }
-    }
-
-    if (g_pendingInspectUntil >= 0.0)
-    {
-        if (time > g_pendingInspectUntil || g_pendingModel != entity->model)
-        {
-            g_pendingInspectUntil = -1.0;
-            g_pendingModel = nullptr;
-        }
-        else if (!g_inspect.active && CanStartInspectNow(entity, header, sequences, time, nullptr))
-        {
-            BeginInspect(entity, header, sequences, time, true);
         }
     }
 
@@ -1148,4 +1070,13 @@ bool CS16WeaponInspect_Pose(const cl_entity_t* entity, const void* studioHeader,
 
     g_view.lastRenderTime = time;
     return true;
+}
+
+bool CS16WeaponInspect_SuppressNativeEvents(const cl_entity_s* entity, const void* studioHeader)
+{
+    if (!CanInspect())
+        return false;
+    const auto* header = static_cast<const studiohdr_t*>(studioHeader);
+    const auto* sequences = Sequences(header);
+    return sequences && IsInspectSequence(sequences, header->numseq, entity->curstate.sequence);
 }

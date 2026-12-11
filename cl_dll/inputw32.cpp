@@ -23,6 +23,7 @@
 #include "view.h"
 #include "Exports.h"
 #include "cs_vgui.h"
+#include "weapon_inspect.h"
 
 #include <SDL2/SDL_events.h>
 #include <SDL2/SDL_mouse.h>
@@ -816,6 +817,7 @@ IN_ClearStates
 */
 void CL_DLLEXPORT IN_ClearStates (void)
 {
+	CS16WeaponInspect_ClearKeyStates();
 	if ( gHUD.m_Scoreboard.IsPlayerMenuMode() )
 		gHUD.m_Scoreboard.UserCmd_HideScores();
 	s_scoreboardMouseButtons = 0;

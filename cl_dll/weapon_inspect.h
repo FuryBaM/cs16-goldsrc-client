@@ -10,6 +10,7 @@ struct CS16WeaponInspectPose
     bool captureBlendFrom = false;
     bool trackViewPose = false;
     bool resetPoseCache = false;
+    bool skipNativeBlend = false;
 };
 
 struct CS16WeaponInspectWeaponState
@@ -29,8 +30,11 @@ struct CS16WeaponInspectWeaponState
 
 void CS16WeaponInspect_Register();
 void CS16WeaponInspect_Cancel();
+bool CS16WeaponInspect_OnKey(bool down, int key, const char* binding);
+void CS16WeaponInspect_ClearKeyStates();
 void CS16WeaponInspect_OnReloadPressed();
-void CS16WeaponInspect_OnButtons(int buttons, int pressedButtons);
+void CS16WeaponInspect_OnButtons(int pressedButtons);
 void CS16WeaponInspect_UpdateWeaponState(const CS16WeaponInspectWeaponState& state);
 bool CS16WeaponInspect_Pose(const cl_entity_s* entity, const void* studioHeader,
     double time, CS16WeaponInspectPose& pose);
+bool CS16WeaponInspect_SuppressNativeEvents(const cl_entity_s* entity, const void* studioHeader);

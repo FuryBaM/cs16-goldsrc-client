@@ -323,9 +323,11 @@ cs_localize_reload           // re-read localization files
 ```
 
 Bind weapon inspect with `bind "f" "inspect"` or `bind "f" "+lookatweapon"`.
-Reloading, firing, or switching weapons blends smoothly out of the animation,
-and pressing inspect during weapon draw or right after reload crossfades
-directly into inspect. Set `cl_viewmodel_blend 0` to keep classic unblended
+Press the bound key in game to start inspecting. The local client owns the
+inspect animation for viewmodels with named inspect sequences.
+Reloading, firing, or switching weapons ends the animation. Press the key again
+once the weapon is ready. Presses during inspect or reload are discarded.
+Set `cl_viewmodel_blend 0` to keep classic unblended
 non-inspect transitions while keeping inspect transitions smooth.
 
 Right-click while holding Tab to unlock the scoreboard cursor and use `Mute all`,

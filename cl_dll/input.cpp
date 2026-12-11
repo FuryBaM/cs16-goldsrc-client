@@ -371,6 +371,9 @@ Return 1 to allow engine to process the key, otherwise, act on it as needed
 int CL_DLLEXPORT HUD_Key_Event( int down, int keynum, const char *pszCurrentBinding )
 {
 //	RecClKeyEvent(down, keynum, pszCurrentBinding);
+	if (!down)
+		CS16WeaponInspect_OnKey(false, keynum, pszCurrentBinding);
+
 	if (down && keynum == K_MOUSE2 && CS16_IsBuyMenuRightClickConsumed())
 		return 0;
 
@@ -419,6 +422,9 @@ int CL_DLLEXPORT HUD_Key_Event( int down, int keynum, const char *pszCurrentBind
 	// Escape normally arrives through the cancelselect binding rather than
 	// here, but handle it for the setups where the engine does deliver it.
 	if( down && keynum == K_ESCAPE && CS16_CloseTopmostMenu() )
+		return 0;
+
+	if (down && CS16WeaponInspect_OnKey(true, keynum, pszCurrentBinding))
 		return 0;
 
 	return 1;
@@ -777,6 +783,21 @@ void CL_DLLEXPORT CL_CreateMove ( float frametime, struct usercmd_s *cmd, int ac
 
 		// Allow mice and other controllers to add their inputs
 		IN_Move ( frametime, cmd );
+
+		if (in_speed.state & 1)
+		{
+			// Walking diagonally must stay within the one-direction walk speed.
+			const float longitudinalSpeed = cmd->forwardmove < 0.0f ? cl_backspeed->value : cl_forwardspeed->value;
+			const float maxWalkSpeed = max(fabsf(longitudinalSpeed), fabsf(cl_sidespeed->value)) *
+				fabsf(cl_movespeedkey->value);
+			const float walkSpeed = sqrtf(cmd->forwardmove * cmd->forwardmove + cmd->sidemove * cmd->sidemove);
+			if (walkSpeed > maxWalkSpeed)
+			{
+				const float scale = maxWalkSpeed / walkSpeed;
+				cmd->forwardmove *= scale;
+				cmd->sidemove *= scale;
+			}
+		}
 	}
 
 	cmd->impulse = in_impulse;
@@ -804,7 +825,7 @@ void CL_DLLEXPORT CL_CreateMove ( float frametime, struct usercmd_s *cmd, int ac
 	if (!active)
 		CS16WeaponInspect_Cancel();
 	else
-		CS16WeaponInspect_OnButtons(cmd->buttons, pressedButtons);
+		CS16WeaponInspect_OnButtons(pressedButtons);
 
 	// Using joystick?
 	if ( in_joystick->value )
@@ -820,16 +841,21 @@ void CL_DLLEXPORT CL_CreateMove ( float frametime, struct usercmd_s *cmd, int ac
 	}
 
 	gEngfuncs.GetViewAngles( (float *)viewangles );
-	// Set current view angles.
-
-	if ( g_iAlive )
+	const cl_entity_t* local = g_iUser1 ? gEngfuncs.GetLocalPlayer() : nullptr;
+	// The death camera can report observer mode while still tracking our body.
+	const bool deathCamera = local && g_iUser2 == local->index;
+	if (!deathCamera && (g_iUser1 || (g_iAlive && !CL_IsDead())))
 	{
 		VectorCopy( viewangles, cmd->viewangles );
 		VectorCopy( viewangles, oldangles );
 	}
 	else
 	{
+		cmd->forwardmove = cmd->sidemove = cmd->upmove = 0.0f;
+		cmd->buttons &= ~(IN_FORWARD | IN_BACK | IN_LEFT | IN_RIGHT | IN_MOVELEFT | IN_MOVERIGHT);
 		VectorCopy( oldangles, cmd->viewangles );
+		if (active)
+			gEngfuncs.SetViewAngles(oldangles);
 	}
 
 	if (traceThisCall)

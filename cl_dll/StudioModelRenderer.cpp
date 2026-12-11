@@ -752,7 +752,9 @@ void CStudioModelRenderer::StudioSetupBones(const CS16WeaponInspectPose& inspect
 		}
 	}
 
-	if (!inspecting && inspect.blend <= 0.0f && m_fDoInterp && m_pCurrentEntity->latched.sequencetime && (m_pCurrentEntity->latched.sequencetime + 0.2 > m_clTime) && (m_pCurrentEntity->latched.prevsequence < m_pStudioHeader->numseq))
+	if (!inspecting && !inspect.skipNativeBlend && inspect.blend <= 0.0f && m_fDoInterp &&
+		m_pCurrentEntity->latched.sequencetime && m_pCurrentEntity->latched.sequencetime + 0.2 > m_clTime &&
+		m_pCurrentEntity->latched.prevsequence >= 0 && m_pCurrentEntity->latched.prevsequence < m_pStudioHeader->numseq)
 	{
 		static float pos1b[MAXSTUDIOBONES][3];
 		static vec4_t q1b[MAXSTUDIOBONES];
@@ -1088,17 +1090,14 @@ int CStudioModelRenderer::StudioDrawModel(int flags)
 			return 1;
 	}
 
+	const bool isViewModel = m_pCurrentEntity == gEngfuncs.GetViewModel();
 	if (m_pCurrentEntity->curstate.movetype == MOVETYPE_FOLLOW)
 		StudioMergeBones(m_pRenderModel);
 	else
 	{
 		CS16WeaponInspectPose inspect;
-		const bool isViewModel = (flags & STUDIO_RENDER) &&
-			m_pCurrentEntity == gEngfuncs.GetViewModel();
 		// Apply inspect and pose tracking only in the viewmodel render pass.
-		// Predicted and server weapon sequences, timings and studio events keep
-		// their own state.
-		if (isViewModel &&
+		if (isViewModel && (flags & STUDIO_RENDER) &&
 			(CS16WeaponInspect_Pose(m_pCurrentEntity, m_pStudioHeader, m_clTime, inspect) ||
 			 inspect.resetPoseCache))
 			StudioSetupBones(inspect);
@@ -1111,7 +1110,8 @@ int CStudioModelRenderer::StudioDrawModel(int flags)
 	if (flags & STUDIO_EVENTS)
 	{
 		StudioCalcAttachments();
-		IEngineStudio.StudioClientEvents();
+		if (!isViewModel || !CS16WeaponInspect_SuppressNativeEvents(m_pCurrentEntity, m_pStudioHeader))
+			IEngineStudio.StudioClientEvents();
 
 		if (m_pCurrentEntity->index > 0)
 		{
