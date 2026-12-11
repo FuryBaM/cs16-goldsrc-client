@@ -31,6 +31,7 @@
         "CS16_Setting_SmoothBlend"  "Smooth viewmodel blend"
         "CS16_Setting_ViewmodelBob"  "Viewmodel bob"
         "CS16_Setting_BobStyle"  "Bob style"
+        "CS16_Setting_BobStrength"  "Bob strength"
         "CS16_Setting_BobFrequency"  "Bob frequency"
         "CS16_Setting_StrafeLean"  "Strafe lean"
         "CS16_Setting_StrafeLeanAngle"  "Lean strength (°)"

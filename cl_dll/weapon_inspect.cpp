@@ -970,7 +970,11 @@ bool CS16WeaponInspect_Pose(const cl_entity_t* entity, const void* studioHeader,
 
         if (seqChanged)
         {
-            const SeqKind kind = ClassifySequence(sequences, header->numseq, curSeq, time);
+            const bool loopingIdleRestart = curSeq == oldSeq && curSeq >= 0 &&
+                curSeq < header->numseq && (sequences[curSeq].flags & STUDIO_LOOPING) &&
+                ClassifyByMetadata(sequences, header->numseq, curSeq, false) == SeqKind::Idle;
+            const SeqKind kind = loopingIdleRestart ? SeqKind::Idle
+                : ClassifySequence(sequences, header->numseq, curSeq, time);
             if (g_inspect.active)
             {
                 if (kind == SeqKind::FirearmShoot)
@@ -991,6 +995,12 @@ bool CS16WeaponInspect_Pose(const cl_entity_t* entity, const void* studioHeader,
                 if (kind == SeqKind::FirearmShoot)
                 {
                     g_blend = {};
+                }
+                else if (loopingIdleRestart)
+                {
+                    // Smooth the pose change while the engine restarts its own sequence.
+                    if (!g_blend.pendingCapture && g_viewmodelBlendCvar && g_viewmodelBlendCvar->value != 0.0f)
+                        StartBlend(NormalSequenceBlendSeconds);
                 }
                 else if (!(curSeq == oldSeq && kind == SeqKind::Idle) &&
                     !g_blend.pendingCapture)

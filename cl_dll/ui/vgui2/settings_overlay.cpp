@@ -67,14 +67,22 @@ constexpr CvarChoices ViewmodelOptions[]{
     {{"#CS16_Setting_WeaponHand", 113, {"#CS16_Setting_Left", "#CS16_Setting_Right"}}, "cl_righthand"},
     {{"#CS16_Setting_SmoothBlend", 141, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_viewmodel_blend"},
     {{"#CS16_Setting_BobStyle", 197, {"#CS16_Setting_Classic", "#CS16_Setting_Modern"}}, "cl_viewmodel_bob_style"},
-    {{"#CS16_Setting_StrafeLean", 251, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_viewmodel_strafe_lean"}
+    {{"#CS16_Setting_StrafeLean", 278, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_viewmodel_strafe_lean"}
 };
 constexpr Choices BobChoice{"#CS16_Setting_ViewmodelBob", 169, {"#CS16_Setting_Off", "#CS16_Setting_Minimal", "#CS16_Setting_Normal"}};
 constexpr float BobValues[]{0.0f, 0.002f, 0.01f};
-constexpr Box PresetClassic{48, 399, 108, 28};
-constexpr Box PresetDesktop{166, 399, 128, 28};
-constexpr Box PresetCS2Classic{304, 399, 124, 28};
-constexpr Box PresetReset{438, 399, 108, 28};
+constexpr Box PresetClassic{48, 445, 108, 28};
+constexpr Box PresetDesktop{166, 445, 128, 28};
+constexpr Box PresetCS2Classic{304, 445, 124, 28};
+constexpr Box PresetReset{438, 445, 108, 28};
+constexpr Box ViewmodelViewport{48, 111, 544, 331};
+constexpr Box ViewmodelScrollTrack{597, ViewmodelViewport.y, 9, ViewmodelViewport.h};
+constexpr int InspectHintY = 482;
+constexpr int ViewmodelContentBottom = InspectHintY + 18;
+constexpr int ViewmodelScrollMax = ViewmodelContentBottom - (ViewmodelViewport.y + ViewmodelViewport.h);
+constexpr int ViewmodelThumbHeight = ViewmodelScrollTrack.h * ViewmodelViewport.h /
+    (ViewmodelViewport.h + ViewmodelScrollMax);
+constexpr int ViewmodelThumbTravel = ViewmodelScrollTrack.h - ViewmodelThumbHeight;
 
 constexpr Choices RadarVisibility{"#CS16_Setting_ShowRadar", 116, {"#CS16_Setting_Off", "#CS16_Setting_On"}};
 constexpr CvarChoices RadarOptions[]{
@@ -112,7 +120,7 @@ constexpr CvarChoices GameplayOptions[]{
     {{"#CS16_Setting_DiscordPresence", 366, {"#CS16_Setting_Off", "#CS16_Setting_On"}}, "cl_discord_rpc"}
 };
 
-enum class SliderFmt { Int, Percent, Tenths, InversePercent };
+enum class SliderFmt { Int, Percent, Tenths, FourDecimals, InversePercent };
 
 struct CvarSlider
 {
@@ -136,13 +144,14 @@ struct CvarSlider
 };
 
 constexpr CvarSlider ViewmodelSliders[]{
+    {"#CS16_Setting_BobStrength", "cl_bob", {303, 226, 285, 20}, 0, 200, 0.0001f, SliderFmt::FourDecimals},
     // The default cl_bobcycle of 0.8 is shown as 100% frequency.
-    {"#CS16_Setting_BobFrequency", "cl_bobcycle", {303, 226, 285, 20}, 50, 200, 80.0f, SliderFmt::InversePercent},
-    {"#CS16_Setting_StrafeLeanAngle", "cl_viewmodel_strafe_lean_angle", {303, 279, 285, 20}, 0, 70, 0.1f, SliderFmt::Tenths},
-    {"#CS16_Setting_StrafeLeanSpeed", "cl_viewmodel_strafe_lean_speed", {303, 302, 285, 20}, 25, 300, 0.01f, SliderFmt::Percent},
-    {"#CS16_Setting_OffsetX", "viewmodel_offset_x", {303, 328, 285, 20}, -25, 25, 0.1f, SliderFmt::Tenths},
-    {"#CS16_Setting_OffsetY", "viewmodel_offset_y", {303, 350, 285, 20}, -20, 20, 0.1f, SliderFmt::Tenths},
-    {"#CS16_Setting_OffsetZ", "viewmodel_offset_z", {303, 372, 285, 20}, -20, 20, 0.1f, SliderFmt::Tenths}
+    {"#CS16_Setting_BobFrequency", "cl_bobcycle", {303, 250, 285, 20}, 50, 200, 80.0f, SliderFmt::InversePercent},
+    {"#CS16_Setting_StrafeLeanAngle", "cl_viewmodel_strafe_lean_angle", {303, 306, 285, 20}, 0, 70, 0.1f, SliderFmt::Tenths},
+    {"#CS16_Setting_StrafeLeanSpeed", "cl_viewmodel_strafe_lean_speed", {303, 329, 285, 20}, 25, 300, 0.01f, SliderFmt::Percent},
+    {"#CS16_Setting_OffsetX", "viewmodel_offset_x", {303, 355, 285, 20}, -25, 25, 0.1f, SliderFmt::Tenths},
+    {"#CS16_Setting_OffsetY", "viewmodel_offset_y", {303, 377, 285, 20}, -20, 20, 0.1f, SliderFmt::Tenths},
+    {"#CS16_Setting_OffsetZ", "viewmodel_offset_z", {303, 399, 285, 20}, -20, 20, 0.1f, SliderFmt::Tenths}
 };
 
 constexpr CvarSlider RadarSliders[]{
@@ -203,12 +212,24 @@ struct Canvas
     vgui2::ISurface* surface;
     int width, height, mouseX, mouseY;
     vgui2::HFont title, font;
+    int scroll = 0;
+    const Box* viewport = nullptr;
 
     int X(int n) const { return n * width / 640; }
     int Y(int n) const { return n * height / 480; }
 
     void Rect(Box b, const GuiColor& c, bool outline = false) const
     {
+        b.y -= scroll;
+        if (viewport)
+        {
+            const int top = (std::max)(b.y, viewport->y);
+            const int bottom = (std::min)(b.y + b.h, viewport->y + viewport->h);
+            if (bottom <= top)
+                return;
+            b.y = top;
+            b.h = bottom - top;
+        }
         surface->DrawSetColor(c.r, c.g, c.b, c.a);
         if (outline)
             surface->DrawOutlinedRect(X(b.x), Y(b.y), X(b.x + b.w), Y(b.y + b.h));
@@ -218,11 +239,16 @@ struct Canvas
 
     void Text(int x, int y, const char* text, const GuiColor& c, bool large = false) const
     {
+        y -= scroll;
+        const auto textFont = large ? title : font;
+        if (viewport && (y < viewport->y ||
+            Y(y) + surface->GetFontTall(textFont) > Y(viewport->y + viewport->h)))
+            return;
         if (*text == '#')
             text = CS16_Localize(text);
         wchar_t buffer[256];
         const int length = CS16_VguiTextToWide(text, buffer, sizeof(buffer) / sizeof(buffer[0]), true);
-        surface->DrawSetTextFont(large ? title : font);
+        surface->DrawSetTextFont(textFont);
         surface->DrawSetTextColor(c.r, c.g, c.b, c.a);
         surface->DrawSetTextPos(X(x), Y(y));
         surface->DrawPrintText(buffer, length);
@@ -230,7 +256,8 @@ struct Canvas
 
     void Button(Box b, const char* text, bool selected = false) const
     {
-        const bool hovered = b.Has(mouseX, mouseY);
+        const bool hovered = (!viewport || viewport->Has(mouseX, mouseY)) &&
+            b.Has(mouseX, mouseY + scroll);
         Rect(b, selected ? GuiColor{72, 54, 33, 255} :
             hovered ? GuiColor{51, 53, 52, 255} : GuiColor{33, 36, 36, 255});
         Rect(b, hovered || selected ? Accent : Line, true);
@@ -260,6 +287,8 @@ struct Canvas
             std::snprintf(display, sizeof(display), "%d%%", value);
         else if (fmt == SliderFmt::Tenths)
             std::snprintf(display, sizeof(display), "%.1f", value * scale);
+        else if (fmt == SliderFmt::FourDecimals)
+            std::snprintf(display, sizeof(display), "%.4f", value * scale);
         else
             std::snprintf(display, sizeof(display), "%d", value);
         Text(b.x + track + 10, textY, display, Ink);
@@ -269,7 +298,16 @@ struct Canvas
 int BobSelected()
 {
     const float bob = CS16VGUI_GetCvarValue("cl_bob");
-    return bob <= 0.0005f ? 0 : (bob <= 0.005f ? 1 : 2);
+    for (int i = 0; i < static_cast<int>(sizeof(BobValues) / sizeof(BobValues[0])); ++i)
+        if (std::fabs(bob - BobValues[i]) < 0.00005f)
+            return i;
+    return -1;
+}
+
+Box ViewmodelThumb(int scroll)
+{
+    return {ViewmodelScrollTrack.x, ViewmodelScrollTrack.y + scroll * ViewmodelThumbTravel / ViewmodelScrollMax,
+        ViewmodelScrollTrack.w, ViewmodelThumbHeight};
 }
 
 void ApplyViewmodelPreset(float ox, float oy, float oz, float bob)
@@ -369,6 +407,8 @@ void CCS16SettingsOverlay::Open()
     m_status = "";
     m_error = false;
     m_slider = -1;
+    m_viewmodelScroll = 0;
+    m_scrollGrab = -1;
 }
 
 void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height, int mouseX, int mouseY,
@@ -388,17 +428,22 @@ void CCS16SettingsOverlay::Paint(vgui2::ISurface* surface, int width, int height
 
     if (m_tab == Tab::Viewmodel)
     {
-        DrawChoices(c, ViewmodelOptions);
-        c.ChoiceRow(BobChoice, BobSelected());
-        c.Rect({48, 248, 544, 1}, Line);
-        c.Rect({48, 324, 544, 1}, Line);
-        DrawCvarSliders(c, ViewmodelSliders);
-        c.Rect({48, 394, 544, 1}, Line);
-        c.Button(PresetClassic, "#CS16_Setting_Classic");
-        c.Button(PresetDesktop, "CS2 Desktop");
-        c.Button(PresetCS2Classic, "CS2 Classic");
-        c.Button(PresetReset, "#CS16_Setting_Reset");
-        c.Text(48, 437, "#CS16_Setting_InspectHint", Muted);
+        Canvas body = c;
+        body.scroll = m_viewmodelScroll;
+        body.viewport = &ViewmodelViewport;
+        DrawChoices(body, ViewmodelOptions);
+        body.ChoiceRow(BobChoice, BobSelected());
+        body.Rect({48, 274, 544, 1}, Line);
+        body.Rect({48, 351, 544, 1}, Line);
+        DrawCvarSliders(body, ViewmodelSliders);
+        body.Rect({48, 440, 544, 1}, Line);
+        body.Button(PresetClassic, "#CS16_Setting_Classic");
+        body.Button(PresetDesktop, "CS2 Desktop");
+        body.Button(PresetCS2Classic, "CS2 Classic");
+        body.Button(PresetReset, "#CS16_Setting_Reset");
+        body.Text(48, InspectHintY, "#CS16_Setting_InspectHint", Muted);
+        c.Rect(ViewmodelScrollTrack, Line);
+        c.Rect(ViewmodelThumb(m_viewmodelScroll), m_scrollGrab >= 0 ? Accent : Muted);
         surface->DrawFlushText();
         return;
     }
@@ -497,26 +542,37 @@ bool CCS16SettingsOverlay::Press(int px, int py, int width, int height)
         {
             m_tab = static_cast<Tab>(index);
             m_slider = -1;
+            m_scrollGrab = -1;
             return false;
         }
     if (m_tab == Tab::Viewmodel)
     {
-        if (!ApplyChoice(ViewmodelOptions, x, y))
+        if (ViewmodelScrollTrack.Has(x, y))
         {
-            const int bobChoice = ChoiceAt(BobChoice, x, y);
+            const Box thumb = ViewmodelThumb(m_viewmodelScroll);
+            m_scrollGrab = thumb.Has(x, y) ? y - thumb.y : thumb.h / 2;
+            ScrollThumbTo(y);
+            return false;
+        }
+        if (!ViewmodelViewport.Has(x, y))
+            return false;
+        const int contentY = y + m_viewmodelScroll;
+        if (!ApplyChoice(ViewmodelOptions, x, contentY))
+        {
+            const int bobChoice = ChoiceAt(BobChoice, x, contentY);
             if (bobChoice >= 0)
             {
                 if (bobChoice != BobSelected())
                     CS16VGUI_SetCvarValue("cl_bob", BobValues[bobChoice]);
             }
-            else if (PresetClassic.Has(x, y) || PresetReset.Has(x, y))
+            else if (PresetClassic.Has(x, contentY) || PresetReset.Has(x, contentY))
                 ApplyViewmodelPreset(0.0f, 0.0f, 0.0f, 0.01f);
-            else if (PresetDesktop.Has(x, y))
+            else if (PresetDesktop.Has(x, contentY))
                 ApplyViewmodelPreset(1.5f, 1.0f, -0.8f, 0.002f);
-            else if (PresetCS2Classic.Has(x, y))
+            else if (PresetCS2Classic.Has(x, contentY))
                 ApplyViewmodelPreset(2.0f, 1.5f, -1.2f, 0.002f);
             else
-                m_slider = PressCvarSliders(ViewmodelSliders, x, y);
+                m_slider = PressCvarSliders(ViewmodelSliders, x, contentY);
         }
         return false;
     }
@@ -587,10 +643,18 @@ bool CCS16SettingsOverlay::Press(int px, int py, int width, int height)
     return false;
 }
 
-void CCS16SettingsOverlay::Drag(int x, int width, bool down)
+void CCS16SettingsOverlay::Drag(int x, int y, int width, int height, bool down)
 {
     if (!down)
+    {
         m_slider = -1;
+        m_scrollGrab = -1;
+    }
+    if (m_scrollGrab >= 0 && height > 0)
+    {
+        ScrollThumbTo(y * 480 / height);
+        return;
+    }
     if (m_slider < 0 || width <= 0)
         return;
     if (m_tab == Tab::Viewmodel)
@@ -599,6 +663,18 @@ void CCS16SettingsOverlay::Drag(int x, int width, bool down)
         SetCvarSlider(RadarSliders, m_slider, x * 640 / width);
     else if (m_tab == Tab::Crosshair)
         SetCrosshairSlider(m_slider, x * 640 / width);
+}
+
+void CCS16SettingsOverlay::Scroll(int delta)
+{
+    if (m_tab == Tab::Viewmodel && m_slider < 0 && m_scrollGrab < 0)
+        m_viewmodelScroll = std::clamp(m_viewmodelScroll - std::clamp(delta, -3, 3) * 32, 0, ViewmodelScrollMax);
+}
+
+void CCS16SettingsOverlay::ScrollThumbTo(int y)
+{
+    const int position = std::clamp(y - ViewmodelScrollTrack.y - m_scrollGrab, 0, ViewmodelThumbTravel);
+    m_viewmodelScroll = (position * ViewmodelScrollMax + ViewmodelThumbTravel / 2) / ViewmodelThumbTravel;
 }
 
 void CCS16SettingsOverlay::Paste()

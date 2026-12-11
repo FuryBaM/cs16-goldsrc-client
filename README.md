@@ -409,9 +409,10 @@ bind "F9" "cs_settings"
   the clipboard, and copies CS2 codes.
 - **Viewmodel** adjusts weapon hand and smooth animation blending, with
   `viewmodel_offset_x/y/z` sliders and `CS2 Desktop` and `CS2 Classic` presets.
-  It controls bob strength, classic or modern bob style, and running bob
-  frequency (50% to 200%). Strafe lean has separate controls for enabling it
-  and adjusting its angle and response speed.
+  The bob strength slider sets `cl_bob` from 0 to 0.0200 in steps of 0.0001.
+  The tab also controls bob style, running bob frequency (50% to 200%), and
+  strafe lean. Scroll with the mouse wheel or drag the scrollbar to see the
+  controls farther down.
 - **Radar** switches between the round radar and square map, configures CS2
   teammate colors, overview size/zoom, guides, background, classic range,
   opacity, and the location label. Its visibility control applies to the

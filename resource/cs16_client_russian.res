@@ -31,6 +31,7 @@
         "CS16_Setting_SmoothBlend"  "Плавная смена анимаций"
         "CS16_Setting_ViewmodelBob"  "Покачивание оружия"
         "CS16_Setting_BobStyle"  "Стиль покачивания"
+        "CS16_Setting_BobStrength"  "Сила покачивания"
         "CS16_Setting_BobFrequency"  "Частота покачивания"
         "CS16_Setting_StrafeLean"  "Наклон при стрейфе"
         "CS16_Setting_StrafeLeanAngle"  "Сила наклона (°)"

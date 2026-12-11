@@ -1129,7 +1129,7 @@ public:
                 int x, y, wide, tall;
                 m_input->GetCursorPos(x, y);
                 m_surface->GetScreenSize(wide, tall);
-                m_settings.Drag(x, wide, m_input->IsMouseDown(vgui2::MOUSE_LEFT));
+                m_settings.Drag(x, y, wide, tall, m_input->IsMouseDown(vgui2::MOUSE_LEFT));
                 Repaint();
                 return;
             }
@@ -1280,6 +1280,12 @@ public:
 
         if (name && IsSettingsVisible())
         {
+            if (!_stricmp(name, "MouseWheeled"))
+            {
+                m_settings.Scroll(const_cast<KeyValues*>(params)->GetInt("delta", 0));
+                Repaint();
+                return;
+            }
             const int code = const_cast<KeyValues*>(params)->GetInt("code", -1);
             if (!_stricmp(name, "MousePressed") || !_stricmp(name, "MouseDoublePressed"))
             {

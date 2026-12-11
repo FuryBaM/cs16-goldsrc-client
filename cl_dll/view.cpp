@@ -209,12 +209,18 @@ float V_CalcBob(struct ref_params_s* pparams)
 
 struct RunViewmodelBob
 {
-	float lastTime = 0.0f;
 	float phase = 0.0f;
 	float amplitude = 0.0f;
+	float strideSpeed = 0.0f;
 };
 
 static RunViewmodelBob runViewmodelBob;
+
+static float V_ViewmodelFrameTime(const ref_params_t* params)
+{
+	// Client time can jump during multiplayer prediction corrections.
+	return params->paused ? 0.0f : min(max(params->frametime, 0.0f), 0.05f);
+}
 
 static Vector V_CalcRunViewmodelBob(const ref_params_t* params)
 {
@@ -225,14 +231,7 @@ static Vector V_CalcRunViewmodelBob(const ref_params_t* params)
 		return Vector(0, 0, 0);
 	}
 
-	const float elapsed = params->time - runViewmodelBob.lastTime;
-	runViewmodelBob.lastTime = params->time;
-	if (elapsed < 0.0f || elapsed > 0.25f)
-	{
-		runViewmodelBob.phase = 0.0f;
-		runViewmodelBob.amplitude = 0.0f;
-		return Vector(0, 0, 0);
-	}
+	const float elapsed = V_ViewmodelFrameTime(params);
 
 	constexpr float walkSpeed = 120.0f;
 	constexpr float fullBobSpeed = 240.0f;
@@ -241,24 +240,30 @@ static Vector V_CalcRunViewmodelBob(const ref_params_t* params)
 	const float scale = min(cl_bob->value / 0.01f, 2.0f);
 
 	float targetAmplitude = 0.0f;
+	float targetStrideSpeed = 0.0f;
 	if (params->onground > 0 && params->waterlevel < 2 && !gEngfuncs.IsNoClipping())
 	{
 		const float speed = hypotf(params->simvel[0], params->simvel[1]);
 		const float strength = min(max((speed - walkSpeed) / (fullBobSpeed - walkSpeed), 0.0f), 1.0f);
 		targetAmplitude = scale * strength * strength * (3.0f - 2.0f * strength);
 		if (strength > 0.0f)
-		{
-			// One stride spans two steps. The default cycle gives 96 units per step.
-			const float strideLength = 240.0f * max(cl_bobcycle->value, 0.1f);
-			runViewmodelBob.phase = fmodf(runViewmodelBob.phase + elapsed * min(speed, fullBobSpeed) / strideLength, 1.0f);
-		}
+			targetStrideSpeed = min(speed, fullBobSpeed);
 	}
 
-	// Hold the step phase once movement stops, so the current offset settles back to zero.
+	// Ease the cadence through changes in predicted speed and ground contact.
 	const float blend = 1.0f - expf(-elapsed / fadeTime);
 	runViewmodelBob.amplitude += (targetAmplitude - runViewmodelBob.amplitude) * blend;
+	runViewmodelBob.strideSpeed += (targetStrideSpeed - runViewmodelBob.strideSpeed) * blend;
 	if (targetAmplitude == 0.0f && runViewmodelBob.amplitude < 0.001f)
+	{
 		runViewmodelBob.amplitude = 0.0f;
+		runViewmodelBob.strideSpeed = 0.0f;
+		return Vector(0, 0, 0);
+	}
+
+	// One stride spans two steps. The default cycle gives 96 units per step.
+	const float strideLength = fullBobSpeed * max(cl_bobcycle->value, 0.1f);
+	runViewmodelBob.phase = fmodf(runViewmodelBob.phase + elapsed * runViewmodelBob.strideSpeed / strideLength, 1.0f);
 
 	const float step = fmodf(2.0f * runViewmodelBob.phase, 1.0f);
 	const float up = min(max(cl_bobup->value, 0.05f), 0.95f);
@@ -271,7 +276,6 @@ static Vector V_CalcRunViewmodelBob(const ref_params_t* params)
 
 struct ViewmodelStrafeLean
 {
-	float lastTime = 0.0f;
 	float roll = 0.0f;
 };
 
@@ -287,13 +291,7 @@ static float V_CalcViewmodelStrafeLean(const ref_params_t* params)
 		return 0.0f;
 	}
 
-	const float elapsed = params->time - viewmodelStrafeLean.lastTime;
-	viewmodelStrafeLean.lastTime = params->time;
-	if (elapsed < 0.0f || elapsed > 0.25f)
-	{
-		viewmodelStrafeLean.roll = 0.0f;
-		return 0.0f;
-	}
+	const float elapsed = V_ViewmodelFrameTime(params);
 
 	float targetRoll = 0.0f;
 	if (params->onground > 0 && params->waterlevel < 2 && !gEngfuncs.IsNoClipping())
@@ -818,7 +816,7 @@ V_CalcRefdef
 
 ==================
 */
-void V_CalcNormalRefdef(struct ref_params_s* pparams, bool localView)
+void V_CalcNormalRefdef(struct ref_params_s* pparams, bool viewmodelMotion)
 {
 	cl_entity_t* ent, * view;
 	int				i;
@@ -845,14 +843,15 @@ void V_CalcNormalRefdef(struct ref_params_s* pparams, bool localView)
 	// view is the weapon model (only visible from inside body)
 	view = gEngfuncs.GetViewModel();
 
-	const bool modernBob = localView && cl_viewmodel_bob_style && cl_viewmodel_bob_style->value > 0.0f;
+	const bool modernBob = viewmodelMotion && cl_viewmodel_bob_style && cl_viewmodel_bob_style->value > 0.0f;
 	const float classicBob = modernBob ? 0.0f : V_CalcBob(pparams);
-	if (!modernBob)
+	const bool classicCameraBob = !viewmodelMotion || g_iUser1;
+	if (viewmodelMotion && !modernBob)
 		runViewmodelBob = {};
 
 	// refresh position
 	VectorCopy(pparams->simorg, pparams->vieworg);
-	if (!localView)
+	if (classicCameraBob)
 		pparams->vieworg[2] += classicBob;
 	VectorAdd(pparams->vieworg, pparams->viewheight, pparams->vieworg);
 
@@ -1009,14 +1008,14 @@ void V_CalcNormalRefdef(struct ref_params_s* pparams, bool localView)
 	{
 		view->origin[i] += weaponBob.x * pparams->forward[i] + weaponBob.y * pparams->right[i] + weaponBob.z * pparams->up[i];
 	}
-	if (!localView)
+	if (classicCameraBob)
 		view->origin[2] += classicBob;
 
 	// Apply the strafe lean and legacy tilt to the weapon model.
 	view->angles[YAW] -= classicBob * 0.5;
 	view->angles[ROLL] -= classicBob;
 	view->angles[PITCH] -= classicBob * 0.3;
-	if (localView)
+	if (viewmodelMotion)
 		view->angles[ROLL] += V_CalcViewmodelStrafeLean(pparams);
 
 	// pushing the view origin down off of the same X/Z plane as the ent's origin will give the
@@ -1725,14 +1724,13 @@ V_CalcSpectatorRefdef
 
 ==================
 */
-void V_CalcSpectatorRefdef(struct ref_params_s* pparams)
+void V_CalcSpectatorRefdef(struct ref_params_s* pparams, const cl_entity_t* ent, bool inEyeMotion)
 {
 	static vec3_t			velocity(0.0f, 0.0f, 0.0f);
+	static int lastVelocityTarget = 0;
 
 	static int lastWeaponModelIndex = 0;
 	static int lastViewModelIndex = 0;
-
-	cl_entity_t* ent = gEngfuncs.GetEntityByIndex(g_iUser2);
 
 	pparams->onlyClientDraw = false;
 
@@ -1747,6 +1745,10 @@ void V_CalcSpectatorRefdef(struct ref_params_s* pparams)
 	if ((g_iUser1 == OBS_IN_EYE || gHUD.m_Spectator.m_pip->value == INSET_IN_EYE) &&
 		ent && ent->player && ent->model)
 	{
+		if (lastVelocityTarget != ent->index)
+			velocity = {};
+		lastVelocityTarget = ent->index;
+
 		// calculate player velocity
 		float timeDiff = ent->curstate.msg_time - ent->prevstate.msg_time;
 
@@ -1813,6 +1815,10 @@ void V_CalcSpectatorRefdef(struct ref_params_s* pparams)
 			pparams->cl_viewangles[PITCH] *= -3.0f;	// see CL_ProcessEntityUpdate()
 		}
 	}
+	else
+	{
+		lastVelocityTarget = 0;
+	}
 
 	v_frametime = pparams->frametime;
 
@@ -1836,7 +1842,7 @@ void V_CalcSpectatorRefdef(struct ref_params_s* pparams)
 			break;
 
 		case OBS_IN_EYE:
-			V_CalcNormalRefdef(pparams, false);
+			V_CalcNormalRefdef(pparams, inEyeMotion && pparams->health > 0);
 			break;
 
 		case OBS_MAP_FREE:
@@ -2002,10 +2008,18 @@ void CL_DLLEXPORT V_CalcRefdef(struct ref_params_s* pparams)
 	const bool localView = livingLocalView && !thirdPerson;
 	if (livingLocalView)
 		VectorCopy(pparams->cl_viewangles, dead_viewangles);
-	if (!localView)
+
+	const cl_entity_t* target = g_iUser1 && g_iUser2 > 0 ? gEngfuncs.GetEntityByIndex(g_iUser2) : nullptr;
+	const bool inEyeMotion = !pparams->intermission && g_iUser1 == OBS_IN_EYE &&
+		target && target->player && target->model && target->curstate.solid != SOLID_NOT;
+	const int motionPlayer = localView ? pparams->playernum + 1 : (inEyeMotion ? g_iUser2 : 0);
+	static int lastMotionPlayer = 0;
+	// The inset render runs in the same frame. Only the main view owns motion state.
+	if (pparams->nextView == 0 && motionPlayer != lastMotionPlayer)
 	{
 		runViewmodelBob = {};
 		viewmodelStrafeLean = {};
+		lastMotionPlayer = motionPlayer;
 	}
 
 	// intermission / finale rendering
@@ -2015,7 +2029,7 @@ void CL_DLLEXPORT V_CalcRefdef(struct ref_params_s* pparams)
 	}
 	else if (g_iUser1)	// g_iUser true if in spectator mode
 	{
-		V_CalcSpectatorRefdef(pparams);
+		V_CalcSpectatorRefdef(pparams, target, inEyeMotion);
 	}
 	else if (thirdPerson)
 	{
